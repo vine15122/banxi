@@ -1,6 +1,8 @@
 // db.js — ເກັບຂໍ້ມູນໃນເຄື່ອງດ້ວຍ IndexedDB. ທຸກຢ່າງຢູ່ໃນ S (memory) ແລະ ຂຽນລົງ DB ພ້ອມກັນ
 export const STORES = ['tx', 'acc', 'cat', 'rule', 'carry', 'rec', 'meta'];
 export const S = { tx: [], acc: [], cat: [], rule: [], carry: [], rec: [], meta: {} };
+// ຊື່ສະເພາະ: ທຸກເວັບໃນ <ຊື່>.github.io ໃຊ້ບ່ອນເກັບຂໍ້ມູນຮ່ວມກັນ, ຊື່ທົ່ວໄປຈຶ່ງອາດຕຳກັບແອັບອື່ນ
+const DB = 'banxi-ledger-pwa';
 let db;
 
 const ACC = [['bcel', 'BCEL'], ['jdb', 'JDB'], ['cash', 'ເງິນສົດ'], ['easygold', 'Easygold', 1], ['wallet', 'BCEL Wallet', 1]];
@@ -17,10 +19,11 @@ const wrap = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.
 const done = t => new Promise((ok, no) => { t.oncomplete = ok; t.onerror = t.onabort = () => no(t.error); });
 
 export async function open() {
-  const r = indexedDB.open('banxi', 1);
+  const r = indexedDB.open(DB, 1);
   r.onupgradeneeded = () => STORES.forEach(s => r.result.createObjectStore(s, { keyPath: 'id' }));
   db = await wrap(r);
   await load();
+  if (!S.meta.init) await fromV1().catch(e => console.warn('v1', e));
   if (!S.meta.init) {
     await putMany('acc', ACC.map(([id, name, save], i) => ({ id, name, save: !!save, n: i })));
     await putMany('cat', ['out', 'in'].flatMap(k => CAT[k].map(([id, name], i) => ({ id, name, kind: k, n: i }))));
@@ -29,6 +32,19 @@ export async function open() {
   const old = Date.now() - 30 * 864e5;                       // ລຶບຖາວອນຫຼັງ 30 ວັນ
   for (const t of S.tx.filter(t => t.del && t.del < old)) await remove('tx', t.id);
   navigator.storage?.persist?.().catch(() => {});
+}
+// ເວີຊັນ 1.0 ເກັບໄວ້ໃນ DB ຊື່ 'banxi': ສຳເນົາມາເທື່ອດຽວ, ບໍ່ແຕະຕ້ອງຂອງເກົ່າ
+async function fromV1() {
+  if (!(await indexedDB.databases?.())?.some(x => x.name === 'banxi')) return;
+  const old = await wrap(indexedDB.open('banxi'));
+  try {
+    if (!STORES.every(s => old.objectStoreNames.contains(s))) return;          // ແມ່ນແອັບອື່ນ
+    const t = old.transaction(STORES), all = await Promise.all(STORES.map(s => wrap(t.objectStore(s).getAll())));
+    if (!all[STORES.indexOf('meta')].some(m => m.id === 'init')) return;
+    const w = db.transaction(STORES, 'readwrite');
+    STORES.forEach((s, i) => all[i].forEach(o => w.objectStore(s).put(o)));
+    await done(w); await load();
+  } finally { old.close(); }
 }
 async function load() {
   const t = db.transaction(STORES);
@@ -87,10 +103,15 @@ export async function restore(data, replace) {
   const pin = S.meta.pin, t = db.transaction(STORES, 'readwrite');
   for (const s of STORES) {
     const o = t.objectStore(s);
-    if (replace) o.clear();
+    if (replace && (s === 'meta' || Array.isArray(data[s]))) o.clear();
     if (s === 'meta') Object.entries({ ...data.meta, init: 1, ...(pin && { pin }) }).forEach(([id, v]) => o.put({ id, v }));
     else (data[s] || []).forEach(x => x && x.id && o.put(x));
   }
   await done(t); await load();
 }
-export async function wipe() { db.close(); await wrap(indexedDB.deleteDatabase('banxi')); }
+export async function wipe() {
+  db.close(); await wrap(indexedDB.deleteDatabase(DB));
+  if (!(await indexedDB.databases?.())?.some(x => x.name === 'banxi')) return;   // ລຶບສຳເນົາ 1.0 ນຳ, ຖ້າແມ່ນຂອງແອັບນີ້
+  const old = await wrap(indexedDB.open('banxi')), mine = STORES.every(s => old.objectStoreNames.contains(s)); old.close();
+  if (mine) await wrap(indexedDB.deleteDatabase('banxi'));
+}

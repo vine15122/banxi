@@ -6,17 +6,19 @@ import { KIND, rest, settled, status, openList, settle, unsettle, settledIn } fr
 import { pick, totals, byCat, lotterySum, curUsed, live, toExcel, toPdf, share } from './report.js';
 import { readImage, readPdf, parseSlip, ready } from './slip.js';
 
-const VERSION = '1.0';
+const VERSION = '1.3';
 const $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const I = Object.fromEntries(Object.entries({
   home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', book: 'M5 4h12a2 2 0 012 2v14H7a2 2 0 01-2-2zM9 9h6M9 13h6', slip: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6', lot: 'M4 8h16v3a2 2 0 000 4v3H4v-3a2 2 0 000-4zM14 8v10',
-  carry: 'M4 9h13l-4-4M20 15H7l4 4', gear: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5', x: 'M6 6l12 12M18 6L6 18', l: 'M15 5l-7 7 7 7', r: 'M9 5l7 7-7 7', bs: 'M9 6h11v12H9l-6-6zM12 10l4 4M16 10l-4 4', dl: 'M12 4v11M7 11l5 5 5-5M5 20h14'
+  carry: 'M4 9h13l-4-4M20 15H7l4 4', gear: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5', x: 'M6 6l12 12M18 6L6 18', l: 'M15 5l-7 7 7 7', r: 'M9 5l7 7-7 7', bs: 'M9 6h11v12H9l-6-6zM12 10l4 4M16 10l-4 4', se: 'M11 4a7 7 0 100 14 7 7 0 000-14zM16 16l4.5 4.5', fi: 'M4 6h16M7 12h10M10 18h4', dn: 'M6 9l6 6 6-6', dl: 'M12 4v11M7 11l5 5 5-5M5 20h14'
 }).map(([k, d]) => [k, `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`]));
 const V = { tab: 'home', mode: 'month', d: today(), from: '', to: '', k: 'out', f: {}, all: false, lm: today().slice(0, 7) };
 
 /* ---------- ພື້ນຖານ UI ---------- */
 const sheets = [];
+let guard = false;                                          // ປຸ່ມ/ທ່າປັດກັບຄືນ ປິດໜ້າຕ່າງກ່ອນອອກຈາກແອັບ
+addEventListener('popstate', () => { guard = false; if (sheets.length) { sheets.at(-1).close(); if (sheets.length) { guard = true; history.pushState({ g: 1 }, ''); } } else if (V.tab !== 'home' && !V.locked) { V.tab = 'home'; draw(); } });
 let toastT;
 function toast(msg, btn, fn) {
   $('#toast').innerHTML = `<div><span>${esc(msg)}</span>${btn ? `<button>${esc(btn)}</button>` : ''}</div>`;
@@ -25,10 +27,10 @@ function toast(msg, btn, fn) {
 }
 const fail = e => { console.error(e); toast(e?.message || 'ມີບາງຢ່າງຜິດພາດ, ລອງໃໝ່'); };
 function sheet(title, view, on = {}) {
-  const el = document.createElement('div'); el.className = 'back';
+  const el = document.createElement('div'); el.className = 'back' + (on.bare ? ' entry' : '');
   el.innerHTML = `<div class="sheet stack" role="dialog" aria-modal="true" aria-label="${esc(title)}"></div>`;
-  const s = { el, on, box: el.firstChild, draw() { const y = s.box.scrollTop; s.box.innerHTML = `<div class="hd"><h1>${esc(title)}</h1><button class="ic" data-a="close" aria-label="ປິດ">${I.x}</button></div>${view()}`; s.box.scrollTop = y; }, close() { el.remove(); sheets.splice(sheets.indexOf(s), 1); on.closed?.(); draw(); } };
-  sheets.push(s); $('#sheets').append(el); s.draw();
+  const s = { el, on, box: el.firstChild, draw() { const f = document.activeElement, fk = s.box.contains(f) && f.dataset?.m && f.matches('input:not([type=checkbox]):not([type=date]),textarea') ? { ...f.dataset, p: f.selectionStart } : null; const y = s.box.scrollTop, xs = [...s.box.querySelectorAll('[data-keep]')].map(k => [k.dataset.keep, k.scrollLeft]); s.box.innerHTML = `<div class="grab" data-grab></div>` + (on.bare ? '' : `<div class="hd"><h1>${esc(title)}</h1><button class="ic" data-a="close" aria-label="ປິດ">${I.x}</button></div>`) + view(); s.box.scrollTop = y; xs.forEach(([k, x]) => { const r = s.box.querySelector(`[data-keep=${k}]`); if (r) r.scrollLeft = x; }); if (fk) { const n = [...s.box.querySelectorAll('[data-m]')].find(e => e.dataset.m === fk.m && e.dataset.k === fk.k && e.dataset.i === fk.i); if (n) { n.focus({ preventScroll: true }); n.setSelectionRange(fk.p, fk.p); } } }, close() { el.remove(); sheets.splice(sheets.indexOf(s), 1); on.closed?.(); draw(); } };
+  sheets.push(s); $('#sheets').append(el); s.draw(); if (!guard) { guard = true; history.pushState({ g: 1 }, ''); }
   el.addEventListener('click', e => { if (e.target === el && !on.keep) s.close(); });
   return s;
 }
@@ -61,9 +63,9 @@ const curName = [['LAK', '₭ ກີບ'], ['THB', '฿ ບາດ'], ['USD', '$ 
 
 /* ---------- ແຖວລາຍການ ---------- */
 const sign = t => t.type === 'in' ? ['+', 'cin'] : t.type === 'out' ? ['−', 'cout'] : t.type === 'pass' ? [t.dir === 'out' ? '−' : '+', 'cpass'] : ['', ''];
-function rowTx(t) {
+function rowTx(t, date) {
   const [s, c] = sign(t), cat = t.type === 'save' ? `${t.back ? 'ຖອນຈາກ' : 'ອອມໃສ່'} ${nameOf('acc', t.to)}` : t.type === 'pass' ? (t.kind === 'prize' ? 'ເງິນລາງວັນ' : 'ລູກຄ້າຈ່າຍຄ່າຫວຍ') : t.type === 'skip' ? 'ບໍ່ບັນທຶກ' : nameOf('cat', t.cat);
-  return `<button class="row" data-a="tx" data-id="${t.id}"><span class="g"><b class="t">${esc(t.note || cat)}</b><span class="t sm mut">${t.chk ? '<span class="tag w">ກວດ</span> ' : ''}${t.lot?.est ? '<span class="tag w">ປະເມີນ</span> ' : ''}${esc(cat)} · ${esc(nameOf('acc', t.acc))}${t.time ? ' · ' + t.time.slice(0, 5) : ''}</span></span><b class="n ${c}">${s}${money(t.amount, t.cur)}</b></button>`;
+  return `<button class="row" data-a="tx" data-id="${t.id}"><span class="g"><b class="t">${esc(t.note || cat)}</b><span class="t sm mut">${t.chk ? '<span class="tag w">ກວດ</span> ' : ''}${t.lot?.est ? '<span class="tag w">ປະເມີນ</span> ' : ''}${esc(cat)} · ${date === true ? dmy(t.date).slice(0, 5) : esc(nameOf('acc', t.acc))}${t.time ? ' · ' + t.time.slice(0, 5) : ''}</span></span><b class="n ${c}">${s}${money(t.amount, t.cur)}</b></button>`;
 }
 function days(list, max = 1e9, sums = true) {
   let h = '', d = '', n = 0;
@@ -76,27 +78,30 @@ function days(list, max = 1e9, sums = true) {
 }
 
 /* ---------- ໜ້າຫຼັກ ---------- */
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 function home() {
-  const t0 = today(), ym = t0.slice(0, 7), a = ym + '-01', z = monthEnd(ym), m = totals(a, z), d = totals(t0, t0);
+  const t0 = today(), ym = t0.slice(0, 7), a = ym + '-01', z = monthEnd(ym), m = totals(a, z), d = totals(t0, t0), b = S.meta.budget;
   const other = curUsed().filter(c => c !== 'LAK').map(c => [c, totals(a, z, c)]).filter(([, s]) => s.in || s.out || s.save || s.plus || s.minus);
-  const lines = [['ລາຍຮັບ', m.in, 'cin', '+'], ['ລາຍຈ່າຍ', m.out, 'cout', '−'], ['ອອມ', m.save, '', '−'], ['ຍົກຕໍ່ທີ່ຕັດ', m.plus, 'cin', '+'], ['ຍົກຫັກຕໍ່ທີ່ຕັດ', m.minus, 'cout', '−']].filter((l, i) => i < 2 || l[1]);
-  const b = S.meta.budget, due = S.rec.filter(r => r.last !== ym && r.day <= +t0.slice(8)), open = openList(['minus', 'plus']), chk = live().filter(t => t.chk).length;
-  const age = S.meta.backup ? Math.floor((Date.now() - S.meta.backup) / 864e5) : null, todayTx = live().filter(t => t.date === t0 && t.type !== 'skip').sort((x, y) => (y.at || 0) - (x.at || 0));
+  const lines = [['ອອມ', m.save, '', '−'], ['ຍົກຕໍ່ທີ່ຕັດ', m.plus, 'cin', '+'], ['ຍົກຫັກຕໍ່ທີ່ຕັດ', m.minus, 'cout', '−']].filter(l => l[1]);
+  const due = S.rec.filter(r => r.last !== ym && r.day <= +t0.slice(8)), open = openList(['minus', 'plus']), chk = live().filter(t => t.chk).length;
+  const age = S.meta.backup ? Math.floor((Date.now() - S.meta.backup) / 864e5) : null, L = live().filter(t => t.type !== 'skip'), todayTx = L.filter(t => t.date === t0).sort((x, y) => (y.at || 0) - (x.at || 0));
   let bud = '';
-  if (b?.spend) { const left = b.spend - m.out, dl = +z.slice(8) - +t0.slice(8) + 1, p = Math.min(100, m.out / b.spend * 100);
-    bud = `<div class="card ${left < 0 ? 'cout' : ''}"><div class="day" style="padding:0 0 6px"><span>ງົບໃຊ້ຈ່າຍ ${fmt(b.spend)}</span><span class="n">${Math.round(m.out / b.spend * 100)}%</span></div><div class="bar" style="color:var(--${left < 0 ? 'out' : 'navy'})"><i style="width:${p}%"></i></div><p style="margin:8px 0 0">${left < 0 ? `ເກີນງົບ <b class="n">${fmt(-left)}</b>` : `ໃຊ້ໄດ້ອີກ <b class="n">${fmt(left)}</b> · ມື້ລະ <span class="n">${fmt(Math.floor(left / dl))}</span>`}${b.save ? `<br><span class="mut sm">ອອມແລ້ວ <span class="n">${fmt(m.save)}</span> / ${fmt(b.save)}</span>` : ''}</p></div>`; }
+  if (b?.spend) { const left = b.spend - m.out, dl = +z.slice(8) - +t0.slice(8) + 1;
+    bud = `<button class="card bud ${left < 0 ? 'cout' : ''}" data-a="budget"><span class="ln"><span>${left < 0 ? 'ເກີນງົບ' : 'ໃຊ້ໄດ້ອີກ'} <b class="n">${fmt(Math.abs(left))}</b></span><span class="mut sm n">${left < 0 ? Math.round(m.out / b.spend * 100) + '%' : `ມື້ລະ ${fmt(Math.floor(left / dl))}`}</span></span><span class="bar" style="color:var(--${left < 0 ? 'out' : 'navy'})"><i style="width:${Math.min(100, m.out / b.spend * 100)}%"></i></span></button>`; }
+  const tile = (k, n, v, dv, c) => `<button class="tile ${c}" data-a="go" data-v="${k}"><span>${n}</span><b class="n">${fmt(v)}</b><small class="n">ມື້ນີ້ ${fmt(dv)}</small></button>`;
+  const alerts = [open.length && ['tab', 'carry', 'ຍອດຍົກຍັງບໍ່ໄດ້ຕັດ', open.length === 1 ? money(rest(open[0]), open[0].cur) : open.length + ' ລາຍການ'], chk && ['listOf', 'chk', 'ລາຍການຕ້ອງກວດ', chk],
+    L.length > 4 && (age === null || age >= 7) && ['backup', '', age === null ? 'ຍັງບໍ່ເຄີຍ backup' : `ບໍ່ໄດ້ backup ${age} ວັນ`, I.r]].filter(Boolean);
   return `<div class="top"><h1>${monthName(ym)}</h1><button class="ic" data-a="settings" aria-label="ຕັ້ງຄ່າ">${I.gear}</button></div>
-  <section class="eq"><span class="mut">${m.left < 0 ? 'ຂາດ' : 'ຍັງເຫຼືອ'}</span><div class="big n ${m.left < 0 ? 'cout' : ''}">${fmt(m.left)}</div>
-  <dl>${lines.map(([n, v, c, s]) => `<div><dt>${n}</dt><dd class="n ${c}">${v ? s : ''}${fmt(v)}</dd></div>`).join('')}${other.map(([c, s]) => `<div><dt>${CUR[c]}: ຍັງເຫຼືອ</dt><dd class="n">${money(s.left, c)}</dd></div>`).join('')}</dl></section>
-  <div class="stack"><div class="two"><button class="btn in" data-a="add" data-v="in">+ ຮັບ</button><button class="btn out" data-a="add" data-v="out">− ຈ່າຍ</button></div>
-  ${due.map(r => `<div class="card"><b>${esc(r.name)}</b> <span class="n">${money(r.amount, r.cur)}</span><div class="two" style="margin-top:8px"><button class="btn sec" data-a="recDo" data-id="${r.id}">ບັນທຶກ</button><button class="btn txt" data-a="recSkip" data-id="${r.id}">ຂ້າມເດືອນນີ້</button></div></div>`).join('')}
-  ${bud}
-  ${open.length ? `<button class="card row" data-a="tab" data-v="carry"><span class="g"><b>ຍອດຍົກທີ່ຍັງບໍ່ໄດ້ຕັດ</b><span class="t sm mut">${esc(open.map(c => c.name).join(', '))}</span></span><b class="n">${open.length === 1 ? money(rest(open[0]), open[0].cur) : open.length + ' ລາຍການ'}</b></button>` : ''}
-  ${chk ? `<button class="card row" data-a="listOf" data-v="chk"><span class="g"><b>ລາຍການທີ່ຕ້ອງກວດ</b><span class="t sm mut">ຂໍ້ມູນເກົ່າທີ່ບໍ່ຊັດເຈນ</span></span><span class="tag w">${chk}</span></button>` : ''}
-  ${live().length > 4 && (age === null || age >= 7) ? `<button class="card row warn" data-a="backup"><span class="g"><b>${age === null ? 'ຍັງບໍ່ເຄີຍ backup' : `ບໍ່ໄດ້ backup ${age} ວັນແລ້ວ`}</b><span class="sm">ຂໍ້ມູນມີຢູ່ໃນມືຖືເຄື່ອງນີ້ເທົ່ານັ້ນ</span></span>${I.r}</button>` : ''}</div>
-  <h2>ມື້ນີ້ <span class="mut sm n" style="font-weight:400">ຮັບ ${fmt(d.in)} · ຈ່າຍ ${fmt(d.out)}</span></h2>
-  ${todayTx.length ? `<div class="list">${todayTx.map(rowTx).join('')}</div>` : `<p class="mut">ຍັງບໍ່ມີລາຍການ. ກົດ + ຮັບ, − ຈ່າຍ ຫຼື ເລືອກຮູບສະລິບ.</p>`}
-  ${!live().length ? `<button class="btn sec" data-a="restore">ນຳເຂົ້າຂໍ້ມູນ ຫຼື backup</button>` : ''}`;
+  <section class="eq hero"><span class="mut">${m.left < 0 ? 'ຂາດ' : 'ຍັງເຫຼືອ'}</span><div class="big n ${m.left < 0 ? 'cout' : ''}">${fmt(m.left)}</div></section>
+  <div class="stack"><div class="two">${tile('in', 'ຮັບ', m.in, d.in, 'cin')}${tile('out', 'ຈ່າຍ', m.out, d.out, 'cout')}</div>
+  ${lines.length || other.length ? `<dl class="mini">${lines.map(([n, v, c, s]) => `<div><dt>${n}</dt><dd class="n ${c}">${s}${fmt(v)}</dd></div>`).join('')}${other.map(([c, s]) => `<div><dt>${CUR[c]}</dt><dd class="n">${money(s.left, c)}</dd></div>`).join('')}</dl>` : ''}
+  ${!standalone() && /iPhone|iPad|Android/.test(navigator.userAgent) ? `<p class="card warn sm">ຕິດຕັ້ງກ່ອນຈົດ: ກົດ${/Android/.test(navigator.userAgent) ? 'ເມນູ ⋮' : 'ປຸ່ມແຊຣ໌'} → "Add to Home Screen". ຂໍ້ມູນທີ່ຈົດໃນ browser ຈະບໍ່ໄປນຳແອັບ.</p>` : ''}
+  ${due.map(r => `<div class="card"><div class="ln"><b>${esc(r.name)}</b><b class="n">${money(r.amount, r.cur)}</b></div><div class="two" style="margin-top:8px"><button class="btn sec" data-a="recDo" data-id="${r.id}">ບັນທຶກ</button><button class="btn txt" data-a="recSkip" data-id="${r.id}">ຂ້າມເດືອນນີ້</button></div></div>`).join('')}
+  ${bud}</div>
+  ${todayTx.length ? `<h2>ມື້ນີ້</h2><div class="list">${todayTx.map(t => rowTx(t)).join('')}</div>` : ''}
+  ${alerts.length ? `<div class="list" style="margin-top:16px">${alerts.map(([a, v, n, x]) => `<button class="row" data-a="${a}" data-v="${v}"><span class="g">${n}</span><b class="n cpass">${x}</b></button>`).join('')}</div>` : ''}
+  ${!todayTx.length && L.length ? (() => { const r = pick('out', '0000', t0).concat(pick('in', '0000', t0)).sort((x, y) => y.date.localeCompare(x.date) || (y.at || 0) - (x.at || 0)).slice(0, 5); return `<h2>ຫຼ້າສຸດ</h2><div class="list">${r.map(t => rowTx(t, true)).join('')}</div>`; })() : ''}
+  ${!live().length ? `<p class="mut">ຍັງບໍ່ມີລາຍການ. ກົດປຸ່ມທາງລຸ່ມເພື່ອເລີ່ມຈົດ.</p><button class="btn sec" data-a="restore">ນຳເຂົ້າຂໍ້ມູນ ຫຼື backup</button>` : ''}`;
 }
 
 /* ---------- ກວດຄືນ ---------- */
@@ -108,18 +113,25 @@ function range() {
   if (V.mode === 'year') return [d.slice(0, 4) + '-01-01', d.slice(0, 4) + '-12-31', 'ປີ ' + d.slice(0, 4)];
   return [V.from || ym + '-01', V.to || today(), ''];
 }
+const MODES = [['day', 'ມື້'], ['week', 'ອາທິດ'], ['month', 'ເດືອນ'], ['year', 'ປີ'], ['custom', 'ກຳນົດເອງ']];
 function review() {
-  const [a, z, lab] = range();
-  return `<div class="top"><h1>ກວດຄືນ</h1><button class="ic" data-a="export" aria-label="ສົ່ງອອກ">${I.dl}</button></div><div class="stack">
-  <div class="chips scroll">${[['day', 'ມື້'], ['week', 'ອາທິດ'], ['month', 'ເດືອນ'], ['year', 'ປີ'], ['custom', 'ກຳນົດເອງ']].map(([k, n]) => `<button class="chip" data-a="mode" data-v="${k}" aria-pressed="${V.mode === k}">${n}</button>`).join('')}</div>
-  ${V.mode === 'custom' ? `<div class="two">${field('ຈາກ', inp('from', a, 'type="date"'))}${field('ຫາ', inp('to', z, 'type="date"'))}</div>` : `<div class="per"><button class="ic" data-a="move" data-v="-1" aria-label="ກ່ອນໜ້າ">${I.l}</button><b>${lab}</b><button class="ic" data-a="move" data-v="1" aria-label="ຕໍ່ໄປ">${I.r}</button></div>`}
-  ${seg('side', [['in', 'ລາຍຮັບ'], ['out', 'ລາຍຈ່າຍ'], ['sum', 'ສະຫຼຸບ']], V.k)}<div id="rep">${V.k === 'sum' ? summary(a, z) : side(a, z)}</div></div>`;
+  const [a, z, lab] = range(), on = V.f.acc || (V.f.cur && V.f.cur !== 'LAK');
+  return `<div class="stick"><div class="top"><button class="pick" data-a="period"><h1>${lab || `${dmy(a).slice(0, 5)} – ${dmy(z).slice(0, 5)}`}</h1>${I.dn}</button><span style="display:flex">${V.mode !== 'custom' ? `<button class="ic" data-a="move" data-v="-1" aria-label="ກ່ອນໜ້າ">${I.l}</button><button class="ic" data-a="move" data-v="1" aria-label="ຕໍ່ໄປ">${I.r}</button>` : ''}<button class="ic" data-a="export" aria-label="ສົ່ງອອກ">${I.dl}</button></span></div>
+  ${seg('side', [['in', 'ລາຍຮັບ'], ['out', 'ລາຍຈ່າຍ'], ['sum', 'ສະຫຼຸບ']], V.k)}</div>
+  ${V.k !== 'sum' ? `<div class="find"><input data-m="f.q" value="${esc(V.f.q || '')}" type="search" enterkeyhint="search" placeholder="ຄົ້ນຫາ" aria-label="ຄົ້ນຫາ"><button class="ic ${on ? 'on' : ''}" data-a="filter" aria-label="ຕົວກອງ">${I.fi}</button></div>` : ''}<div id="rep">${V.k === 'sum' ? summary(a, z) : side(a, z)}</div>`;
+}
+function period() {
+  const [a, z] = range(); if (V.mode !== 'custom') { V.from = a; V.to = z; }
+  const s = sheet('ຊ່ວງເວລາ', () => `<div class="chips">${MODES.map(([k, n]) => `<button class="chip" data-a="m" data-v="${k}" aria-pressed="${V.mode === k}">${n}</button>`).join('')}</div>${V.mode === 'custom' ? `<div class="two">${field('ຈາກ', inp('from', V.from, 'type="date"'))}${field('ຫາ', inp('to', V.to, 'type="date"'))}</div>` : field('ໄປຫາວັນທີ', inp('d', V.d, 'type="date"'))}<button class="btn" data-a="close">ເບິ່ງ</button>`, { m(d) { V.mode = d.v; V.f.cat = ''; if (d.v === 'custom') s.draw(); else s.close(); }, set(k, v) { if (v) V[k] = v; } });
+}
+function filter() {
+  const s = sheet('ຕົວກອງ', () => `${field('ສະກຸນເງິນ', sel('cur', curName, V.f.cur || 'LAK'))}${field('ບັນຊີ', sel('acc', [['', 'ທຸກບັນຊີ'], ...accs()], V.f.acc || ''))}<button class="btn" data-a="close">ເບິ່ງ</button><button class="btn txt" data-a="clr">ລ້າງຕົວກອງ</button>`, { set(k, v) { V.f[k] = v; V.f.cat = ''; }, clr() { V.f = {}; s.close(); } });
 }
 function side(a, z) {
   const f = V.f, cur = f.cur || 'LAK', base = pick(V.k, a, z, { cur, acc: f.acc, q: f.q }), list = f.cat ? base.filter(t => t.cat === f.cat) : base, sum = list.reduce((s, t) => s + t.amount, 0), c = V.k === 'in' ? 'cin' : 'cout';
   const end = z > today() ? today() : z, nd = Math.max(1, Math.round((toDate(end) - toDate(a)) / 864e5) + 1), by = {}; list.forEach(t => { by[t.date] = (by[t.date] || 0) + t.amount; });
   const top = Object.entries(by).sort((x, y) => y[1] - x[1])[0], cs = byCat(base), car = f.acc || f.cat || f.q ? [] : settledIn(V.k === 'in' ? 'plus' : 'minus', a, z, cur), nm = V.k === 'in' ? 'ຮັບ' : 'ຈ່າຍ', max = V.all ? 1e9 : 80;
-  return `<div class="stack"><div class="two">${sel('f.cur', curName, cur)}${sel('f.acc', [['', 'ທຸກບັນຊີ'], ...accs()], f.acc || '')}</div>${inp('f.q', f.q || '', 'type="search" placeholder="ຄົ້ນຫາລາຍລະອຽດ ຫຼື ຈຳນວນ" aria-label="ຄົ້ນຫາ"')}
+  return `<div class="stack">
   <section class="eq" style="padding-bottom:0"><span class="mut">${nm}ທັງໝົດ${f.cat ? ' · ' + esc(nameOf('cat', f.cat)) : ''}</span><div class="big n ${c}">${money(sum, cur)}</div>${list.length ? `<span class="mut sm">${list.length} ລາຍການ · ສະເລ່ຍມື້ລະ <span class="n">${money(cur === 'LAK' ? Math.round(sum / nd) : sum / nd, cur)}</span>${top && V.mode !== 'day' ? ` · ຫຼາຍສຸດ ${dmy(top[0]).slice(0, 5)} (<span class="n">${money(top[1], cur)}</span>)` : ''}</span>` : ''}</section>
   ${cs.length ? `<div class="card ${c}" style="padding:4px 16px">${cs.map(x => `<button class="cat" data-a="cat" data-v="${x.cat}" aria-pressed="${f.cat === x.cat}"><span style="color:var(--ink)"><span>${esc(nameOf('cat', x.cat) || 'ບໍ່ລະບຸ')}</span><span class="n">${money(x.amount, cur)} <span class="mut sm">${Math.round(x.pct)}%</span></span></span><div class="bar" style="margin-top:4px;opacity:${f.cat && f.cat !== x.cat ? .35 : 1}"><i style="width:${x.pct}%"></i></div></button>`).join('')}</div>` : ''}
   ${car.length ? `<div><h2>${V.k === 'in' ? 'ຍົກຕໍ່' : 'ຍົກຫັກຕໍ່'}ທີ່ຕັດແລ້ວ <span class="mut sm" style="font-weight:400">(ບໍ່ລວມໃນຍອດ${nm})</span></h2><div class="list">${car.map(s => `<button class="row" data-a="carry" data-id="${s.carry.id}"><span class="g"><b class="t">${esc(s.carry.name)}</b><span class="sm mut">${dmy(s.date)}</span></span><b class="n">${money(s.amount, cur)}</b></button>`).join('')}</div></div>` : ''}
@@ -209,27 +221,37 @@ function carrySheet(id) {
 }
 
 /* ---------- ຈົດດ້ວຍມື ---------- */
+// ໝວດທີ່ໃຊ້ເລື້ອຍຢູ່ໜ້າສຸດ
+function byUse(kind, cur, first) { const since = addDays(today(), -90), n = {}; live().forEach(t => { if (t.date >= since && t.cat) n[t.cat] = (n[t.cat] || 0) + 1; }); const sc = k => k === first && !['none', 'inone'].includes(k) ? 1e9 : ['none', 'inone'].includes(k) ? -1 : n[k] || 0; return cats(kind, cur).map((c, i) => [c, i]).sort((a, b) => sc(b[0][0]) - sc(a[0][0]) || a[1] - b[1]).map(x => x[0]); }
+// ລາຍການທີ່ຈົດຊ້ຳຢ່າງໜ້ອຍ 2 ເທື່ອ → ປຸ່ມລັດ
+function frequent(type) { const since = addDays(today(), -120), g = {}; live().forEach(t => { if (t.type !== type || t.lot || t.date < since || (!t.note && ['none', 'inone', undefined].includes(t.cat)) || t.cat === 'lottery') return; const k = [t.cat, t.note, t.amount, t.cur].join('|'); (g[k] ||= { ...t, n: 0 }).n++; }); return Object.values(g).filter(x => x.n > 1).sort((a, b) => b.n - a.n).slice(0, 6); }
 const trash = async t => { await put('tx', { ...t, del: Date.now() }); toast('ລຶບແລ້ວ', 'ກູ້ຄືນ', async () => { const { del, ...x } = get('tx', t.id); await put('tx', x); draw(); }); };
 function entry(t, init = {}) {
   const last = S.meta.lastAcc || 'bcel';
   const m = { type: 'out', str: t ? editable(t.amount, t.cur) : '', cur: 'LAK', acc: last, to: 'easygold', note: '', date: today(), split: false, kind: 'cust', dir: 'in', ...init, ...t }; if (init.amount && !t) m.str = editable(init.amount, m.cur);
-  const parts = []; const kind = () => m.type === 'in' ? 'in' : 'out'; m.cat ||= m.type === 'in' ? 'inone' : 'none';
+  const first = m.cat, parts = []; const kind = () => m.type === 'in' ? 'in' : 'out'; m.cat ||= m.type === 'in' ? 'inone' : 'none';
   const res = () => evalExpr(m.str, m.cur);
-  const prev = () => { const r = res(); return !m.str ? '' : !r.ok ? '<span class="cout">ຈຳນວນບໍ່ຖືກຕ້ອງ</span>' : `${r.parts.length > 1 ? r.parts.map(p => fmt(p, m.cur)).join(' + ').replace(/\+ −/g, '− ') + ' = ' : ''}<b class="n">${money(r.total, m.cur)}</b> ${m.cur === 'LAK' ? 'ກີບ' : ''}`; };
-  const upd = () => { s.box.querySelector('.amt').value = m.str; s.box.querySelector('#pv').innerHTML = prev(); const can = !t && res().ok && res().parts.length > 1 && res().parts.every(p => p > 0) && ['in', 'out'].includes(m.type), w = s.box.querySelector('#sp'); if (can) w.querySelector('span').textContent = `ແຍກເປັນ ${res().parts.length} ລາຍການ`; if (w.hidden === can || m.split) { if (!can) m.split = false; s.draw(); } };
-  const s = sheet(t ? 'ແກ້ໄຂ' : m.type === 'pass' ? 'ລູກຄ້າຈ່າຍ' : 'ຈົດໃໝ່', () => { const r = res(), can = !t && r.ok && r.parts.length > 1 && r.parts.every(p => p > 0) && ['in', 'out'].includes(m.type);
+  const prev = () => { const r = res(); return !m.str ? (m.cur === 'LAK' && !t ? '<span class="mut">30 = 30.000 ກີບ</span>' : '') : !r.ok ? '<span class="cout">ຈຳນວນບໍ່ຖືກຕ້ອງ</span>' : `${r.parts.length > 1 ? r.parts.map(p => fmt(p, m.cur)).join(' + ').replace(/\+ −/g, '− ') + ' = ' : ''}<b class="n">${money(r.total, m.cur)}</b> ${m.cur === 'LAK' ? 'ກີບ' : ''}`; };
+  const upd = () => { const qk = s.box.querySelector('#qk'); if (qk) qk.hidden = !!m.str; const am = s.box.querySelector('.amt'); if (am.value !== m.str) am.value = m.str; s.box.querySelector('#pv').innerHTML = prev(); const can = !t && res().ok && res().parts.length > 1 && res().parts.every(p => p > 0) && ['in', 'out'].includes(m.type), w = s.box.querySelector('#sp'); if (can) w.querySelector('span').textContent = `ແຍກເປັນ ${res().parts.length} ລາຍການ`; if (w.hidden === can || m.split) { if (!can) m.split = false; s.draw(); } };
+  const chip = (a, k, n, on) => `<button class="chip" data-a="${a}" data-v="${k}" aria-pressed="${!!on}">${esc(n)}</button>`, yest = addDays(today(), -1), quick = t || init.amount ? [] : frequent(m.type);
+  const s = sheet(t ? 'ແກ້ໄຂ' : 'ຈົດໃໝ່', () => { const r = res(), can = !t && r.ok && r.parts.length > 1 && r.parts.every(p => p > 0) && ['in', 'out'].includes(m.type);
     if (m.split) r.parts.forEach((p, i) => { parts[i] ||= { cat: m.cat, note: '' }; });
-    return `${t?.chk ? `<p class="card warn sm">ຕ້ອງກວດ: ${esc(t.chk)}</p>` : ''}${m.type === 'pass' ? seg('pk', [['cust', 'ຄ່າຫວຍ'], ['prize', 'ເງິນລາງວັນ']], m.kind) + (m.kind === 'prize' ? seg('dir', [['in', 'ໄດ້ຮັບ'], ['out', 'ຈ່າຍຕໍ່ລູກຄ້າ']], m.dir) : '') : seg('type', [['out', 'ຈ່າຍ'], ['in', 'ຮັບ'], ['save', 'ອອມ']], m.type)}
-    <div><input class="amt" data-m="str" inputmode="none" value="${esc(m.str)}" placeholder="0" aria-label="ຈຳນວນ"><div class="r sm" id="pv" style="min-height:24px">${prev()}</div></div>
-    <div class="keys">${['1', '2', '3', 'bs', '4', '5', '6', '+', '7', '8', '9', '-', '000', '0', '.', 'ok'].map(k => k === 'ok' ? `<button class="ok" data-a="save">ບັນທຶກ</button>` : `<button data-a="key" data-v="${k}" aria-label="${k === 'bs' ? 'ລຶບຕົວເລກ' : k}">${k === 'bs' ? I.bs : k === '-' ? '−' : k}</button>`).join('')}</div>
+    return `<div class="ehd">${m.type === 'pass' ? seg('pk', [['cust', 'ລູກຄ້າຈ່າຍ'], ['prize', 'ເງິນລາງວັນ']], m.kind) : seg('type', [['out', 'ຈ່າຍ'], ['in', 'ຮັບ'], ['save', 'ອອມ']], m.type)}<button class="ic" data-a="close" aria-label="ປິດ">${I.x}</button></div>
+    <div class="mid">${t?.chk ? `<p class="card warn sm">ຕ້ອງກວດ: ${esc(t.chk)}</p>` : ''}
+    <input class="amt" data-m="str" inputmode="decimal" enterkeyhint="next" autocomplete="off" value="${esc(m.str)}" placeholder="0" aria-label="ຈຳນວນ"><div class="r sm" id="pv">${prev()}</div>
+    ${quick.length ? `<div class="chips scroll" id="qk"${m.str ? ' hidden' : ''}>${quick.map((q, i) => `<button class="chip q" data-a="quick" data-v="${i}">${esc(q.note || nameOf('cat', q.cat))} <b class="n">${money(q.amount, q.cur)}</b></button>`).join('')}</div>` : ''}
     <div id="sp"${can ? '' : ' hidden'}><label class="ck"><input type="checkbox" data-m="split"${m.split ? ' checked' : ''}><span>ແຍກເປັນ ${r.parts.length} ລາຍການ</span></label></div>
-    ${m.split ? r.parts.map((p, i) => `<div class="card stack"><b class="n">${money(p, m.cur)}</b><div class="two"><select data-m="p.cat" data-i="${i}">${opts(cats(kind()), parts[i].cat)}</select><input data-m="p.note" data-i="${i}" value="${esc(parts[i].note)}" placeholder="ລາຍລະອຽດ"></div></div>`).join('')
-      : (['in', 'out'].includes(m.type) ? `<div class="chips">${cats(kind(), m.cat).map(([k, n]) => `<button class="chip" data-a="cat" data-v="${k}" aria-pressed="${k === m.cat}">${esc(n)}</button>`).join('')}</div>` : m.type === 'save' ? `${field('ອອມໄວ້ໃນ', sel('to', accs(true), m.to))}<label class="ck"><input type="checkbox" data-m="back"${m.back ? ' checked' : ''}>ຖອນເງິນອອມອອກມາໃຊ້</label>` : '') + field(m.type === 'pass' ? 'ຊື່ລູກຄ້າ (ບໍ່ບັງຄັບ)' : 'ລາຍລະອຽດ', inp('note', m.note, 'enterkeyhint="done"'))}
-    <div class="two">${field('ວັນທີ', inp('date', m.date, 'type="date"'))}${field('ບັນຊີ', sel('acc', accs(), m.acc))}</div>${field('ສະກຸນເງິນ', sel('cur', curName, m.cur))}
-    <button class="btn" data-a="save">ບັນທຶກ</button>${t ? '<button class="btn bad" data-a="del">ລຶບ</button>' : ''}`; }, {
-    key(d) { m.str = d.v === 'bs' ? m.str.slice(0, -1) : '+-'.includes(d.v) && (!m.str || /[+-]$/.test(m.str)) ? m.str.replace(/[+-]$/, d.v) : m.str + d.v; upd(); },
-    type(d) { m.type = d.v; m.cat = d.v === 'in' ? 'inone' : 'none'; m.split = false; parts.length = 0; s.draw(); }, pk(d) { m.kind = d.v; s.draw(); }, dir(d) { m.dir = d.v; s.draw(); }, cat(d) { m.cat = d.v; s.draw(); },
-    set(k, v, el) { if (k === 'str') { m.str = v; upd(); } else if (k[1] === '.') parts[el.dataset.i][k.slice(2)] = v; else { m[k] = v; if (['split', 'cur', 'back'].includes(k)) s.draw(); } },
+    ${m.split ? r.parts.map((p, i) => `<div class="card"><b class="n">${money(p, m.cur)}</b><div class="two" style="margin-top:6px"><select data-m="p.cat" data-i="${i}" aria-label="ໝວດ">${opts(cats(kind()), parts[i].cat)}</select><input data-m="p.note" data-i="${i}" value="${esc(parts[i].note)}" placeholder="ລາຍລະອຽດ" enterkeyhint="done"></div></div>`).join('')
+      : (['in', 'out'].includes(m.type) ? `<div class="chips scroll" data-keep="cat">${byUse(kind(), m.cat, first).map(([k, n]) => chip('cat', k, n, k === m.cat)).join('')}</div>` : m.type === 'save' ? `<div class="chips scroll">${accs(true).map(([k, n]) => chip('to', k, n, k === m.to)).join('')}${chip('back', '', 'ຖອນອອກມາໃຊ້', m.back)}</div>` : m.kind === 'prize' ? `<div class="chips">${chip('dir', 'in', 'ໄດ້ຮັບ', m.dir === 'in')}${chip('dir', 'out', 'ຈ່າຍຕໍ່ລູກຄ້າ', m.dir === 'out')}</div>` : '') + `<input data-m="note" value="${esc(m.note)}" enterkeyhint="done" placeholder="${m.type === 'pass' ? 'ຊື່ລູກຄ້າ (ບໍ່ບັງຄັບ)' : 'ລາຍລະອຽດ (ບໍ່ບັງຄັບ)'}" aria-label="ລາຍລະອຽດ">`}
+    <div class="chips scroll" data-keep="opt">${chip('day', today(), 'ມື້ນີ້', m.date === today())}${chip('day', yest, 'ມື້ວານ', m.date === yest)}<label class="chip dt" aria-pressed="${![today(), yest].includes(m.date)}">${[today(), yest].includes(m.date) ? 'ວັນອື່ນ' : dmy(m.date)}<input type="date" data-m="date" value="${m.date}" aria-label="ວັນທີ"></label><select class="chip" data-m="acc" aria-label="ບັນຊີ">${opts(accs(), m.acc)}</select><select class="chip" data-m="cur" aria-label="ສະກຸນເງິນ">${opts(curName, m.cur)}</select>${t ? '<button class="chip cout" data-a="del">ລຶບ</button>' : ''}</div></div>
+    <div class="ops">${[['+', '+'], ['-', '−'], ['000', '000']].map(([k, n]) => `<button data-stay data-a="op" data-v="${k}" aria-label="${n}">${n}</button>`).join('')}<button class="btn" data-a="save">ບັນທຶກ</button></div>`; }, { bare: true,
+    quick(d) { const q = quick[d.v]; Object.assign(m, { cat: q.cat, note: q.note || '', cur: q.cur, str: editable(q.amount, q.cur) }); s.draw(); }, day(d) { m.date = d.v; s.draw(); }, to(d) { m.to = d.v; s.draw(); }, back() { m.back = !m.back; s.draw(); },
+    // ປຸ່ມຊ່ວຍ: keyboard ຕົວເລກຂອງໂທລະສັບບໍ່ມີ + ແລະ −
+    op(d) { const e = s.box.querySelector('.amt'); let v = e.value, p = document.activeElement === e ? e.selectionStart : v.length; const left = v.slice(0, p);
+      if (d.v === '000') { if (/\d$/.test(left)) { v = left + d.v + v.slice(p); p += 3; } } else if (/[+-]$/.test(left)) v = left.slice(0, -1) + d.v + v.slice(p); else if (left) { v = left + d.v + v.slice(p); p++; }
+      e.value = m.str = v; e.focus({ preventScroll: true }); e.setSelectionRange(p, p); upd(); },
+    type(d) { m.type = d.v; m.cat = d.v === 'in' ? 'inone' : 'none'; m.split = false; parts.length = 0; s.draw(); }, pk(d) { m.kind = d.v; s.draw(); }, dir(d) { m.dir = d.v; s.draw(); }, cat(d) { m.cat = d.v; s.box.querySelectorAll('[data-a=cat]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === d.v)); },
+    set(k, v, el) { if (k === 'str') { m.str = v; upd(); } else if (k[1] === '.') parts[el.dataset.i][k.slice(2)] = v; else { m[k] = v; if (['split', 'cur', 'date'].includes(k)) s.draw(); } },
     async save() {
       const r = res(); if (!r.ok) throw Error('ໃສ່ຈຳນວນເງິນກ່ອນ'); if (!m.date) throw Error('ເລືອກວັນທີກ່ອນ');
       const b = { ...(t || {}), type: m.type, cur: m.cur, acc: m.acc, date: m.date, time: t?.time || '', at: t?.at || Date.now(), chk: undefined };
@@ -240,6 +262,7 @@ function entry(t, init = {}) {
       s.close(); toast(L.length > 1 ? `ບັນທຶກ ${L.length} ລາຍການແລ້ວ` : 'ບັນທຶກແລ້ວ');
     }, async del() { await trash(t); s.close(); }
   });
+  if (!t && !init.amount) s.box.querySelector('.amt').focus({ preventScroll: true });   // ເປີດ keyboard ທັນທີ
 }
 
 /* ---------- ສະລິບ ---------- */
@@ -272,22 +295,25 @@ function slipSheet() {
     const items = [], bad = []; let n = 0;
     for (const j of jobs) { busy = `ກຳລັງອ່ານ ${++n} / ${jobs.length}${self.Tesseract ? '' : ' (ເທື່ອທຳອິດໂຫຼດຕົວອ່ານປະມານ 10 MB)'}`; s.draw();
       try { const L = parseSlip(await j.read()); if (!L.length) bad.push(j.name); const src = j.blob?.type.startsWith('image/') ? URL.createObjectURL(j.blob) : ''; L.forEach(it => items.push(prep({ ...it, src }))); } catch (e) { console.error(e); bad.push(`${j.name}: ${e.message}`); } }
-    busy = ''; if (!items.length) { s.draw(); throw Error(bad.length ? (bad[0].includes(':') ? bad[0].split(': ').pop() : 'ບໍ່ພົບຈຳນວນເງິນໃນຮູບນີ້. ລອງຮູບທີ່ຊັດກວ່າ ຫຼື ຈົດດ້ວຍມື') : 'ບໍ່ມີໄຟລ໌'); }
+    busy = ''; if (!items.length) { if (jobs[0].blob) s.close(); else s.draw(); throw Error(bad.length ? (bad[0].includes(':') ? bad[0].split(': ').pop() : 'ບໍ່ພົບຈຳນວນເງິນໃນຮູບນີ້. ລອງຮູບທີ່ຊັດກວ່າ ຫຼື ຈົດດ້ວຍມື') : 'ບໍ່ມີໄຟລ໌'); }
     s.close(); reviewSheet(items, bad);
   };
   const files = list => go([...list].map(f => ({ name: f.name || 'ຮູບ', blob: f, read: () => f.type === 'application/pdf' ? readPdf(f) : readImage(f) })));
-  const s = sheet('ອ່ານສະລິບ', () => busy ? `<p style="display:flex;gap:12px;align-items:center"><span class="spin"></span>${busy}</p>` : `<label class="btn">ເລືອກຮູບສະລິບ<input type="file" accept="image/*" multiple data-m="files" hidden></label><p class="mut sm">ໃຊ້ໄດ້ກັບສະລິບໃບດຽວ, ໜ້າ "ຂໍ້ຄວາມ" BCEL ທີ່ມີຫຼາຍລາຍການ ແລະ ໃບບິນຫວຍ. ເລືອກຫຼາຍຮູບໄດ້. ຮູບບໍ່ອອກຈາກມືຖື ແລະ ບໍ່ຖືກເກັບໄວ້.</p>
-    <label class="btn sec">ເລືອກໄຟລ໌ PDF<input type="file" accept="application/pdf" multiple data-m="files" hidden></label>${field('ຫຼື ວາງຂໍ້ຄວາມຈາກທະນາຄານ', '<textarea id="paste"></textarea>')}<button class="btn sec" data-a="paste">ອ່ານຂໍ້ຄວາມ</button>`,
+  const s = sheet('ອ່ານສະລິບ', () => busy ? `<p class="busy"><span class="spin"></span>${busy}</p>` : `${field('ວາງຂໍ້ຄວາມຈາກທະນາຄານ', '<textarea id="paste"></textarea>')}<button class="btn" data-a="paste">ອ່ານຂໍ້ຄວາມ</button><p class="mut sm">ສຳລັບຮູບ ຫຼື PDF: ກົດປຸ່ມ ສະລິບ ທາງລຸ່ມຂອງໜ້າຫຼັກ. ຮູບບໍ່ອອກຈາກມືຖື ແລະ ບໍ່ຖືກເກັບໄວ້.</p>`,
     { set: (k, v, el) => files(el.files), paste: () => { const v = $('#paste').value; if (!v.trim()) throw Error('ວາງຂໍ້ຄວາມກ່ອນ'); return go([{ name: 'ຂໍ້ຄວາມ', read: async () => v }]); } });
   return { files };
 }
 function reviewSheet(items, bad = []) {
-  markDups(items); let openK = items.length === 1 ? items[0].key : '';
+  markDups(items); let openK = items.length === 1 && items[0].act !== 'skip' && items[0].act ? items[0].key : '';
   const carr = () => openList(['minus', 'plus']), find = k => items.find(i => i.key === k);
   const card = it => {
     const dup = it.dup === 'same', ed = openK === it.key, L = it.lot;
     if (dup) return `<div class="card mut"><span class="tag">ມີແລ້ວ</span> <span class="n">${it.dir === 'in' ? '+' : '−'}${money(it.raw, it.cur)}</span> · ${esc(it.note)} · ${dmy(it.date).slice(0, 5)} ${it.time.slice(0, 5)} <button class="btn txt" data-a="force" data-k="${it.key}">ບໍ່ຊ້ຳ, ເອົາເຂົ້າ</button></div>`;
-    return `<div class="card stack ${!it.act ? 'warn' : ''}"><div style="display:flex;gap:12px">${it.src ? `<button data-a="pic" data-k="${it.key}" aria-label="ເບິ່ງຮູບ"><img class="thumb" src="${it.src}" alt=""></button>` : ''}<div style="flex:1;min-width:0"><b class="n ${it.dir === 'in' ? 'cin' : 'cout'}" style="font-size:20px">${it.dir === 'in' ? '+' : it.dir ? '−' : ''}${money(it.raw, it.cur)}</b><div style="overflow-wrap:anywhere">${esc(it.note) || '<span class="mut">ບໍ່ມີລາຍລະອຽດ</span>'}</div><div class="sm mut">${dmy(it.date)} ${it.time.slice(0, 5)}</div></div><button class="cn" data-a="ed" data-k="${it.key}" style="color:var(--navy);min-height:44px;align-self:start;font-weight:600">${ed ? 'ພັບ' : 'ແກ້'}</button></div>
+    const skip = it.act === 'skip', box = `<input type="checkbox" data-m="on" data-k="${it.key}"${it.act && !skip ? ' checked' : ''}${it.act ? '' : ' disabled'} aria-label="ບັນທຶກລາຍການນີ້">`, amtH = `<b class="n ${it.dir === 'in' ? 'cin' : 'cout'}">${it.dir === 'in' ? '+' : it.dir ? '−' : ''}${money(it.raw, it.cur)}</b>`;
+    if (!ed && it.act) return `<div class="card pickrow ${skip ? 'off' : ''}">${box}<button class="g" data-a="ed" data-k="${it.key}"><span class="ln"><b class="t">${esc(it.note) || 'ບໍ່ມີລາຍລະອຽດ'}</b>${amtH}</span><span class="sm mut">${dmy(it.date).slice(0, 5)} · ${ACTIONS[it.act]}${(it.act === 'out' || it.act === 'in') && !['none', 'inone'].includes(it.cat) ? ' · ' + esc(nameOf('cat', it.cat)) : ''}${it.act === 'lottery' && L ? ` <b class="cin n">+${fmt(L.full - it.raw)}</b>` : ''}</span>
+      ${it.warn || it.miss || it.why || it.dup || (it.act === 'lottery' && L?.est) ? `<span class="tags">${it.warn || it.miss ? '<span class="tag b">ກວດຕົວເລກ/ວັນທີ</span>' : ''}${it.why ? '<span class="tag w">ແມ່ນບໍ່?</span>' : ''}${it.dup === 'maybe' && it.merge ? '<span class="tag">ແທນອັນເກົ່າ</span>' : ''}${it.dup === 'upd' ? '<span class="tag g">ປ່ຽນເປັນຍອດຈິງ</span>' : ''}${it.act === 'lottery' && L?.est ? '<span class="tag w">ປະເມີນ</span>' : ''}</span>` : ''}</button></div>`;
+    if (!it.act && !ed) return `<div class="card warn"><button class="ln" style="width:100%;text-align:left" data-a="ed" data-k="${it.key}"><span class="g"><b class="t">${esc(it.note) || 'ບໍ່ມີລາຍລະອຽດ'}</b><span class="sm mut">${dmy(it.date).slice(0, 5)} ${it.time.slice(0, 5)} · ແມ່ນຫຍັງ?</span></span>${amtH}</button><div class="chips" style="margin-top:8px">${(it.dir === 'in' ? [['in', 'ລາຍຮັບ'], ['customer', 'ຄ່າຫວຍ'], ['skip', 'ໂອນເອງ']] : [['out', 'ລາຍຈ່າຍ'], ...(carr().length ? [['carry', 'ຕັດຍອດຍົກ']] : []), ['skip', 'ໂອນເອງ']]).map(([k, n]) => `<button class="chip" data-a="as" data-k="${it.key}" data-v="${k}">${n}</button>`).join('')}<button class="chip" data-a="ed" data-k="${it.key}">ອື່ນ…</button></div></div>`;
+    return `<div class="card stack ${!it.act ? 'warn' : ''}"><div style="display:flex;gap:12px">${it.src ? `<button data-a="pic" data-k="${it.key}" aria-label="ເບິ່ງຮູບ"><img class="thumb" src="${it.src}" alt=""></button>` : ''}<div style="flex:1;min-width:0"><b class="n ${it.dir === 'in' ? 'cin' : 'cout'}" style="font-size:20px">${it.dir === 'in' ? '+' : it.dir ? '−' : ''}${money(it.raw, it.cur)}</b><div style="overflow-wrap:anywhere">${esc(it.note) || '<span class="mut">ບໍ່ມີລາຍລະອຽດ</span>'}</div><div class="sm mut">${dmy(it.date)} ${it.time.slice(0, 5)}</div></div><button class="cn" data-a="ed" data-k="${it.key}" style="color:var(--navy);min-height:44px;min-width:44px;align-self:start;font-weight:600">ພັບ</button></div>
     ${it.warn || it.miss || it.why || it.dup === 'upd' ? `<div class="chips">${it.warn ? `<span class="tag b" style="white-space:normal">${it.warn}</span>` : ''}${it.miss ? '<span class="tag b">ອ່ານວັນທີບໍ່ອອກ, ໃຊ້ມື້ນີ້</span>' : ''}${it.why ? `<span class="tag w">${it.why}: ແມ່ນບໍ່?</span>` : ''}${it.dup === 'upd' ? '<span class="tag g">ປ່ຽນຍອດປະເມີນເປັນຍອດຈິງ</span>' : ''}</div>` : ''}
     ${it.dup === 'maybe' ? `<label class="ck sm"><input type="checkbox" data-m="merge" data-k="${it.key}"${it.merge ? ' checked' : ''}><span>ແທນລາຍການເກົ່າ: ${esc(it.dupT.note || nameOf('cat', it.dupT.cat))} <span class="n">${money(it.dupT.amount, it.dupT.cur)}</span> (ວັນດຽວກັນ, ໜ້າຈະແມ່ນອັນດຽວກັນ)</span></label>` : ''}
     ${ed ? `<div class="two">${field('ຈຳນວນ', `<input data-m="raw" data-k="${it.key}" inputmode="decimal" value="${editable(it.raw, it.cur)}">`)}${field('ເງິນ', `<select data-m="dir" data-k="${it.key}">${opts([['', 'ເລືອກ'], ['in', 'ເຂົ້າ'], ['out', 'ອອກ']], it.dir)}</select>`)}${field('ວັນທີ', `<input type="date" data-m="date" data-k="${it.key}" value="${it.date}">`)}${field('ບັນຊີ', `<select data-m="acc" data-k="${it.key}">${opts(accs(), it.acc)}</select>`)}</div>${field('ລາຍລະອຽດ', `<input data-m="note" data-k="${it.key}" value="${esc(it.note)}">`)}` : ''}
@@ -300,12 +326,14 @@ function reviewSheet(items, bad = []) {
     ${it.act === 'customer' && openList(['cust']).length ? `<select data-m="debt" data-k="${it.key}">${opts([['', 'ບໍ່ຕັດໜີ້ຄ້າງ'], ...openList(['cust']).map(c => [c.id, `ຕັດໜີ້ ${c.name} (${money(rest(c), c.cur)})`])], it.debt || '')}</select>` : ''}
     ${it.name && it.act && !it.by && !it.fee && !['carry', 'margin'].includes(it.act) && it.kind !== 'bill' ? `<label class="ck sm"><input type="checkbox" data-m="keep" data-k="${it.key}"${it.keep ? ' checked' : ''}><span>ຈື່ໄວ້: ${esc(it.name)} → ${ACTIONS[it.act]}</span></label>` : ''}</div>`;
   };
-  const s = sheet('ກວດກ່ອນບັນທຶກ', () => { const L = items.filter(i => i.dup !== 'same'), okN = L.filter(i => i.act).length; return `${bad.length ? `<p class="card warn sm">ອ່ານບໍ່ໄດ້: ${esc(bad.join(', '))}</p>` : ''}${items.map(card).join('')}<div class="foot">${okN < L.length ? `<p class="sm cpass" style="margin:0 0 6px">ຍັງມີ ${L.length - okN} ລາຍການທີ່ຕ້ອງເລືອກ</p>` : ''}<button class="btn" data-a="save"${okN ? '' : ' disabled'}>ບັນທຶກ ${okN} ລາຍການ</button></div>`; }, {
+  const s = sheet('ກວດກ່ອນບັນທຶກ', () => { const L = items.filter(i => i.dup !== 'same'), okN = L.filter(i => i.act).length, rec = L.filter(i => i.act && i.act !== 'skip').length; return `${bad.length ? `<p class="card warn sm">ອ່ານບໍ່ໄດ້: ${esc(bad.join(', '))}</p>` : ''}${items.map(card).join('')}<div class="foot">${okN < L.length ? `<p class="sm cpass" style="margin:0 0 6px">ຍັງມີ ${L.length - okN} ລາຍການທີ່ຕ້ອງເລືອກ</p>` : ''}<button class="btn" data-a="save"${okN ? '' : ' disabled'}>${rec || !okN ? `ບັນທຶກ ${rec} ລາຍການ` : 'ບໍ່ບັນທຶກທັງໝົດ'}</button></div>`; }, {
     keep: true, closed() { new Set(items.map(i => i.src).filter(Boolean)).forEach(u => URL.revokeObjectURL(u)); },
     ed(d) { openK = openK === d.k ? '' : d.k; s.draw(); }, force(d) { Object.assign(find(d.k), { dup: '', ok: true }); s.draw(); },
     pic(d) { sheet('ຮູບສະລິບ', () => `<img class="full" src="${find(d.k).src}" alt="ສະລິບ">`); },
+    as(d) { const it = find(d.k); s.on.set('act', d.v, { dataset: { k: d.k } }); openK = ['skip', 'customer'].includes(d.v) && !(d.v === 'customer' && openList(['cust']).length) ? '' : it.key; s.draw(); },
     set(k, v, el) {
       const it = find(el.dataset.k);
+      if (k === 'on') { if (v) it.act = it.was || (it.dir === 'in' ? 'in' : 'out'); else { it.was = it.act; it.act = 'skip'; } it.why = ''; if (it.act === 'in' && it.cat === 'none') it.cat = 'inone'; s.draw(); return; }
       if (k === 'raw' || k === 'full' || k === 'margin') { const n = parseNum(v, it.cur) || 0; if (k === 'full') it.lot.full = n; else it[k] = n; if (it.kind === 'bill' && it.act === 'lottery') { it.lot.paid = it.raw; it.lot.disc = it.lot.full - it.raw - it.lot.coupon; it.warn = ''; } else if (it.act === 'lottery') setLot(it, it.cp); el.onblur = () => s.box.contains(el) && s.draw(); return; }
       if (k === 'note') { it.note = v; return; }
       it[k] = v; if (k === 'act') { it.why = ''; it.by = ''; if (v === 'lottery' && it.kind !== 'bill') setLot(it); if (v !== 'lottery' && it.kind !== 'bill') it.lot = undefined; if (v === 'in') it.cat = 'inone'; if (v === 'out') it.cat = guessCat(it.note); if (v === 'save') it.to = accs(true)[0]?.[0]; if (v === 'carry') it.carry = carr().find(c => c.cur === it.cur && (it.dir === 'in' ? c.kind === 'plus' : c.kind === 'minus'))?.id || ''; }
@@ -328,7 +356,7 @@ function reviewSheet(items, bad = []) {
         if (it.keep && it.name && !matchRule(it)) await put('rule', { names: it.name.replace(/,/g, ' '), accts: it.acct && it.acct.replace(/\D/g, '').length > 7 ? it.acct : '', action: it.act, cat: ['in', 'out'].includes(it.act) ? it.cat : undefined, ...(it.act === 'lottery' && { rates: get('rule', it.rule)?.rates || [] }) });
       }
       const left = items.filter(i => i.dup !== 'same' && !i.act); items.splice(0, items.length, ...left);
-      toast(`ບັນທຶກ ${L.length} ລາຍການແລ້ວ`); if (left.length) s.draw(); else s.close();
+      const nr = L.filter(i => i.act !== 'skip').length; toast(nr ? `ບັນທຶກ ${nr} ລາຍການແລ້ວ` : 'ຮັບຮູ້ແລ້ວ, ບໍ່ໄດ້ບັນທຶກ'); if (left.length) s.draw(); else s.close();
     }
   });
 }
@@ -337,7 +365,7 @@ function reviewSheet(items, bad = []) {
 function settings() {
   const li = (a, n, d = '') => `<button class="row" data-a="${a}"><span class="g">${n}</span><span class="mut sm">${d}</span></button>`, b = S.meta.budget;
   const s = sheet('ຕັ້ງຄ່າ', () => `<div class="list">${li('budget', 'ງົບເດືອນ', b?.spend ? fmt(b.spend) : 'ຍັງບໍ່ຕັ້ງ')}${li('recs', 'ລາຍການປະຈຳເດືອນ', S.rec.length || '')}${li('rules', 'ກົດບັນຊີ ແລະ % ຫວຍ', S.rule.length || '')}${li('catsEdit', 'ໝວດ')}${li('accEdit', 'ບັນຊີ')}</div>
-  <h2>ຂໍ້ມູນ</h2><div class="list">${li('backup', 'Backup', S.meta.backup ? 'ລ່າສຸດ ' + new Date(S.meta.backup).toLocaleDateString('en-GB') : 'ຍັງບໍ່ເຄີຍ')}${li('restore', 'ນຳເຂົ້າ / ກູ້ຄືນ backup')}${li('export', 'ສົ່ງອອກ Excel ຫຼື PDF')}</div>
+  <h2>ຂໍ້ມູນ</h2><div class="list">${li('backup', 'Backup', S.meta.backup ? 'ລ່າສຸດ ' + new Date(S.meta.backup).toLocaleDateString('en-GB') : 'ຍັງບໍ່ເຄີຍ')}${li('slip', 'ອ່ານຂໍ້ຄວາມຈາກທະນາຄານ')}${li('restore', 'ນຳເຂົ້າ / ກູ້ຄືນ backup')}${li('export', 'ສົ່ງອອກ Excel ຫຼື PDF')}</div>
   <h2>ແອັບ</h2><div class="list">${li('pin', 'PIN ເປີດແອັບ', S.meta.pin ? 'ເປີດ' : 'ປິດ')}${li('ocr', 'ໂຫຼດຕົວອ່ານສະລິບໄວ້ໃຊ້ offline', '~10 MB')}${li('wipe', '<span class="cout">ລຶບຂໍ້ມູນທັງໝົດ</span>')}</div><p class="mut sm">ເວີຊັນ ${VERSION} · ຂໍ້ມູນຢູ່ໃນມືຖືເຄື່ອງນີ້ເທົ່ານັ້ນ</p>`);
   s.on.closed = () => {}; return s;
 }
@@ -375,7 +403,7 @@ function listOf(k) {
   sheet(T[k], () => { const L = (k === 'del' ? S.tx.filter(t => t.del) : live().filter(t => k === 'chk' ? t.chk : t.type === k)).sort((a, b) => b.date.localeCompare(a.date)); return `${k === 'del' ? '<p class="mut sm">ລຶບຖາວອນຫຼັງ 30 ວັນ.</p>' : k === 'skip' ? '<p class="mut sm">ກົດລາຍການເພື່ອເອົາເຂົ້າລະບົບ.</p>' : ''}${days(L) || '<p class="mut">ບໍ່ມີລາຍການ.</p>'}`; });
 }
 function lock() {
-  let p = ''; $('#nav').hidden = true; sheets.slice().reverse().forEach(s => { s.on.closed = null; s.el.remove(); }); sheets.length = 0; V.locked = true;
+  let p = ''; $('#nav').hidden = $('#dock').hidden = true; sheets.slice().reverse().forEach(s => { s.on.closed = null; s.el.remove(); }); sheets.length = 0; V.locked = true;
   const d = m => { app.innerHTML = `<div class="lock"><h1>ໃສ່ PIN</h1><div class="dots">${'●'.repeat(p.length)}${'○'.repeat(4 - p.length)}</div><div class="cout sm" style="height:24px">${m || ''}</div><div class="keys">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'bs'].map(k => k ? `<button data-a="pinKey" data-v="${k}" aria-label="${k === 'bs' ? 'ລຶບ' : k}">${k === 'bs' ? I.bs : k}</button>` : '<span></span>').join('')}</div></div>`; };
   G.pinKey = async x => { p = x.v === 'bs' ? p.slice(0, -1) : (p + x.v).slice(0, 4); d(); if (p.length === 4) { const ok = (await hashPin(p, S.meta.pin.salt)).h === S.meta.pin.h; p = ''; if (ok) { V.locked = false; draw(); if (V.boot) V.boot(); } else d('PIN ບໍ່ຖືກ'); } }; d();
 }
@@ -383,13 +411,53 @@ function lock() {
 // iPhone ບາງເທື່ອຕ້ອງການໃຫ້ກົດອີກເທື່ອຫຼັງສ້າງໄຟລ໌ແລ້ວ
 function saved(r) { if (r?.again) { const s = sheet('ໄຟລ໌ພ້ອມແລ້ວ', () => '<button class="btn" data-a="ok">ບັນທຶກໄຟລ໌</button>', { async ok() { if (await r.again()) s.close(); } }); } }
 
+/* ---------- ທ່າສຳຜັດ ---------- */
+// ດຶງໜ້າຕ່າງລົງ = ປິດ · ປັດລາຍການໄປຊ້າຍ = ລຶບ (ກູ້ຄືນໄດ້) · ປັດຍອດໃນກວດຄືນ = ປ່ຽນເດືອນ
+let tg = null;
+document.addEventListener('touchstart', e => {
+  tg = null; if (e.touches.length > 1) return; const p = e.touches[0], el = e.target, top = sheets.at(-1);
+  const kind = el.closest('[data-grab],.hd,.ehd') && top ? 'down' : el.closest('.row[data-a=tx]') && !top ? 'row' : V.tab === 'rep' && !top && V.mode !== 'custom' && el.closest('.eq') ? 'per' : ''; if (!kind) return;
+  tg = { kind, x: p.clientX, y: p.clientY, el: kind === 'down' ? top.box : kind === 'row' ? el.closest('.row') : null, dx: 0, dy: 0, top };
+}, { passive: true });
+document.addEventListener('touchmove', e => {
+  if (!tg) return; const p = e.touches[0]; tg.dx = p.clientX - tg.x; tg.dy = p.clientY - tg.y;
+  if (!tg.lock) { if (Math.hypot(tg.dx, tg.dy) < 10) return; const hor = Math.abs(tg.dx) > Math.abs(tg.dy) * 1.5; if (tg.kind === 'down' ? hor || tg.dy < 0 : !hor) { tg = null; return; } tg.lock = true; }
+  if (e.cancelable) e.preventDefault();
+  if (tg.kind === 'down') tg.el.style.transform = `translateY(${Math.max(0, tg.dy)}px)`;
+  if (tg.kind === 'row') { tg.el.style.transform = `translateX(${Math.min(0, Math.max(-140, tg.dx))}px)`; tg.el.parentNode.classList.toggle('kill', tg.dx < -100); }
+}, { passive: false });
+const endTouch = e => {
+  const t = tg; tg = null; if (!t?.lock) return; if (t.el) t.el.style.transform = ''; t.el?.parentNode.classList.remove('kill'); if (e.type === 'touchcancel') return;
+  if (t.kind === 'down' && t.dy > 90) t.top.close();
+  if (t.kind === 'row' && t.dx < -100) run(async () => { await trash(get('tx', t.el.dataset.id)); draw(); });
+  if (t.kind === 'per' && Math.abs(t.dx) > 60) G.move({ v: t.dx < 0 ? 1 : -1 });
+};
+document.addEventListener('touchend', endTouch); document.addEventListener('touchcancel', endTouch);
+// keyboard ຂອງໂທລະສັບ: ຍົກໜ້າຕ່າງໃຫ້ຢູ່ເທິງ keyboard ສະເໝີ
+const vv = window.visualViewport, fit = () => { const k = Math.max(0, innerHeight - vv.height - vv.offsetTop), r = document.documentElement; r.style.setProperty('--kb', (k > 80 ? k : 0) + 'px'); r.style.setProperty('--vvh', vv.height + 'px'); r.classList.toggle('kbd', innerHeight - vv.height > 80); };
+vv?.addEventListener('resize', () => { fit(); const f = document.activeElement; if (sheets.length && f?.matches('input,textarea')) f.scrollIntoView({ block: 'nearest' }); }); vv?.addEventListener('scroll', fit);
+// ກົດປຸ່ມ ຫຼື ໝວດ ໂດຍ keyboard ບໍ່ປິດ
+document.addEventListener('mousedown', e => { if (e.target.closest('.entry button') || e.target.closest('[data-stay]')) e.preventDefault(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') return sheets.at(-1)?.close();
+  if (e.key !== 'Enter' || e.isComposing || !e.target.matches('input:not([type=checkbox])')) return;
+  e.preventDefault(); const top = sheets.at(-1), nx = e.target.matches('.amt') && top?.box.querySelector('[data-m=note]');
+  if (nx) return nx.focus();
+  if (!top?.box.contains(e.target) || top.on.keep) return e.target.blur();
+  const all = [...top.box.querySelectorAll('input:not([type=checkbox]):not([type=date])')], next = all[all.indexOf(e.target) + 1];
+  if (next && !top.on.bare) return next.focus();
+  (top.box.querySelector('[data-a=save],[data-a=ok],[data-a=yes],[data-a=do]') || { click() { e.target.blur(); } }).click();
+});
+
 /* ---------- ຄຳສັ່ງທົ່ວໄປ ---------- */
 const G = {
-  tab(d) { V.tab = d.v; draw(); scrollTo(0, 0); }, add(d) { entry(null, { type: d.v }); }, slip() { slipSheet(); }, settings, rules: rulesSheet, more() { V.all = true; draw(); },
-  mode(d) { if (d.v === 'custom') { [V.from, V.to] = range(); } V.mode = d.v; draw(); }, side(d) { V.k = d.v; V.f.cat = ''; V.all = false; draw(); }, cat(d) { V.f.cat = V.f.cat === d.v ? '' : d.v; draw(); },
+  reload() { location.reload(); },
+  period, filter, go(d) { V.tab = 'rep'; V.k = d.v; V.mode = 'month'; V.d = today(); V.f = {}; draw(); scrollTo(0, 0); },
+  tab(d) { if (V.tab === d.v) { scrollTo({ top: 0, behavior: 'smooth' }); return; } V.tab = d.v; draw(); scrollTo(0, 0); }, add(d) { entry(null, { type: d.v }); }, slip() { slipSheet(); }, settings, rules: rulesSheet, more() { V.all = true; draw(); },
+  side(d) { V.k = d.v; V.f.cat = ''; V.all = false; draw(); }, cat(d) { V.f.cat = V.f.cat === d.v ? '' : d.v; draw(); },
   move(d) { const n = +d.v; V.d = V.mode === 'day' ? addDays(V.d, n) : V.mode === 'week' ? addDays(V.d, 7 * n) : addMonths(V.d.slice(0, 7), V.mode === 'year' ? 12 * n : n) + '-01'; V.f.cat = ''; V.all = false; draw(); },
   lm(d) { V.lm = addMonths(V.lm, +d.v); draw(); }, lot() { lotSheet(); }, pass() { entry(null, { type: 'pass' }); }, newCarry, carry(d) { carrySheet(d.id); }, listOf(d) { listOf(d.v); },
-  set(k, v, el) { if (k === 'f.q') { V.f.q = v; const [a, z] = range(); $('#rep').innerHTML = side(a, z); const q = $('[data-m="f.q"]'); q.focus(); q.setSelectionRange(v.length, v.length); return; } if (k.startsWith('f.')) V.f[k.slice(2)] = v; else V[k] = v; draw(); },
+  set(k, v, el) { if (k === 'slips') { const f = [...el.files]; el.value = ''; if (f.length) slipSheet().files(f); return; } if (k === 'f.q') { V.f.q = v; const [a, z] = range(); $('#rep').innerHTML = side(a, z); return; } if (k.startsWith('f.')) V.f[k.slice(2)] = v; else V[k] = v; draw(); },
   async tx(d) { const t = get('tx', d.id);
     if (t.del) { if (await ask('ກູ້ຄືນ', `${t.note || nameOf('cat', t.cat)} ${money(t.amount, t.cur)}`, 'ກູ້ຄືນ')) { const { del, ...x } = t; await put('tx', x); redraw(); } return; }
     if (t.type === 'skip') { const it = { ...t, raw: t.raw || t.amount, name: '', kind: 'single', key: uid(), old: t.id, act: '', cat: 'none', time: t.time || '', memo: '' }; if (t.chk) it.note = t.note; return reviewSheet([it]); }
@@ -409,11 +477,12 @@ const G = {
 function draw() {
   if (V.locked) return;
   app.innerHTML = { home, rep: review, lot: lottery, carry: carryView }[V.tab]();
-  const n = $('#nav'); n.hidden = false; n.innerHTML = [['home', 'ໜ້າຫຼັກ', I.home], ['rep', 'ກວດຄືນ', I.book], ['', 'ສະລິບ', I.slip], ['lot', 'ຫວຍ', I.lot], ['carry', 'ຍອດຍົກ', I.carry]].map(([k, t, i]) => k ? `<button data-a="tab" data-v="${k}"${V.tab === k ? ' aria-current="page"' : ''}>${i}${t}</button>` : `<button class="slip" data-a="slip">${i}${t}</button>`).join('');
+  const n = $('#nav'); n.hidden = false; $('#dock').hidden = V.tab !== 'home'; document.body.classList.toggle('docked', V.tab === 'home');
+  n.innerHTML = [['home', 'ໜ້າຫຼັກ', I.home], ['rep', 'ກວດຄືນ', I.book], ['lot', 'ຫວຍ', I.lot], ['carry', 'ຍອດຍົກ', I.carry]].map(([k, t, i]) => `<button data-a="tab" data-v="${k}"${V.tab === k ? ' aria-current="page"' : ''}>${i}${t}</button>`).join('');
 }
 async function boot() {
-  try { await open(); } catch (e) { console.error(e); app.innerHTML = '<h1>ເປີດບ່ອນເກັບຂໍ້ມູນບໍ່ໄດ້</h1><p>ກວດວ່າບໍ່ໄດ້ໃຊ້ໂໝດສ່ວນຕົວ (Private) ແລ້ວເປີດໃໝ່.</p>'; return; }
-  V.boot = async () => { V.boot = null; if (!location.search.includes('share=1')) return; history.replaceState(0, '', './'); const c = await caches.open('banxi-share'), ks = await c.keys(), fs = await Promise.all(ks.map(async k => (await c.match(k)).blob())); await caches.delete('banxi-share'); if (fs.length) run(() => slipSheet().files(fs)); };
+  try { await open(); } catch (e) { console.error(e); app.innerHTML = `<h1>ເປີດບ່ອນເກັບຂໍ້ມູນບໍ່ໄດ້</h1><p>ກວດວ່າບໍ່ໄດ້ໃຊ້ໂໝດສ່ວນຕົວ (Private) ແລ້ວລອງໃໝ່.</p><button class="btn" data-a="reload">ລອງໃໝ່</button><p class="mut sm">ເວີຊັນ ${VERSION} · ${esc(e?.name)}: ${esc(e?.message)}</p>`; return; }
+  V.boot = async () => { V.boot = null; if (!location.search.includes('share=1')) return; history.replaceState(0, '', './'); const c = await caches.open('ledger-pwa-share'), ks = await c.keys(), fs = await Promise.all(ks.map(async k => (await c.match(k)).blob())); await caches.delete('ledger-pwa-share'); if (fs.length) run(() => slipSheet().files(fs)); };
   if (S.meta.pin) lock(); else { draw(); V.boot(); }
   let hid = 0, day = today();
   document.addEventListener('visibilitychange', () => { if (document.hidden) { hid = Date.now(); return; } if (S.meta.pin && !V.locked && Date.now() - hid > 6e4) lock(); else if (day !== today()) { day = today(); if (!sheets.length) draw(); } });
