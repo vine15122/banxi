@@ -2,113 +2,23 @@
 <html lang="lo">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>ບັນຊີປະຈຳວັນ</title>
-<meta name="description" content="ຈົດລາຍຮັບ-ລາຍຈ່າຍປະຈຳວັນ ແຍກຕາມສະກຸນເງິນ">
-<meta name="theme-color" content="#26346f">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self'; worker-src 'self'; connect-src 'self' blob: data:">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#f3f6f2" media="(prefers-color-scheme:light)">
+<meta name="theme-color" content="#101714" media="(prefers-color-scheme:dark)">
+<meta name="apple-mobile-web-app-title" content="ບັນຊີ">
+<title>ບັນຊີລາຍຮັບ-ລາຍຈ່າຍ</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
-<link rel="apple-touch-icon" href="icons/icon-180.png">
-<meta name="apple-mobile-web-app-title" content="ບັນຊີ">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header>
-  <div class="bar">
-    <h1>ບັນຊີປະຈຳວັນ</h1>
-    <button class="ghost" id="openSettings">ຕັ້ງຄ່າ</button>
-  </div>
-  <div class="accs" id="accs" role="group" aria-label="ບັນຊີ"></div>
-  <div class="curs" id="curs" role="group" aria-label="ສະກຸນເງິນ"></div>
-  <section class="sum" id="sum" aria-live="polite"></section>
-</header>
-
-<main>
-  <div class="period">
-    <div class="seg" id="modes" role="group" aria-label="ໄລຍະເວລາ">
-      <button data-mode="day">ມື້</button>
-      <button data-mode="month">ເດືອນ</button>
-      <button data-mode="year">ປີ</button>
-    </div>
-    <div class="nav">
-      <button id="prev" aria-label="ກ່ອນໜ້າ">‹</button>
-      <button id="label" title="ກັບໄປມື້ນີ້"></button>
-      <button id="next" aria-label="ຕໍ່ໄປ">›</button>
-    </div>
-  </div>
-  <div class="favs" id="favs" aria-label="ລາຍການປະຈຳ"></div>
-  <input type="search" id="q" placeholder="ຄົ້ນຫາຄຳອະທິບາຍ ຫຼື ໝວດໝູ່" aria-label="ຄົ້ນຫາ">
-  <div id="list"></div>
-</main>
-
-<div class="fabs"><button class="fab alt" id="openNotes">ຈົດໄວ</button><button class="fab" id="add">+ ເພີ່ມລາຍການ</button></div>
-<div class="toast" id="toast" role="status" hidden><span></span><button hidden>ຍົກເລີກການລຶບ</button></div>
-
-<dialog id="txDlg" aria-labelledby="txTitle">
-  <form id="txForm" novalidate>
-    <div class="dhead"><h2 id="txTitle"></h2><button type="button" class="x" data-close aria-label="ປິດ">×</button></div>
-    <div class="seg types">
-      <label><input type="radio" name="type" value="expense"><span>ລາຍຈ່າຍ</span></label>
-      <label><input type="radio" name="type" value="income"><span>ລາຍຮັບ</span></label>
-      <label><input type="radio" name="type" value="saving"><span>ເງິນເກັບ</span></label>
-      <label><input type="radio" name="type" value="move"><span>ໂອນ</span></label>
-    </div>
-    <label class="f">ຈຳນວນເງິນ
-      <input id="amt" inputmode="decimal" autocomplete="off" placeholder="0">
-    </label>
-    <div class="seg" id="txCurs"></div>
-    <div class="f"><span id="accLbl">ບັນຊີ</span><div class="seg" id="txAcc"></div></div>
-    <div class="f" id="toWrap">ໄປບັນຊີ<div class="seg" id="txTo"></div></div>
-    <label class="f">ຄຳອະທິບາຍ
-      <textarea id="desc" rows="2" maxlength="300" placeholder="ເຊັ່ນ: ກິນເຂົ້າທ່ຽງກັບໝູ່"></textarea>
-    </label>
-    <div class="f" id="catWrap">ໝວດໝູ່<div class="chips" id="chips"></div></div>
-    <label class="f">ວັນທີ<input type="date" id="date"></label>
-    <label class="chk"><input type="checkbox" id="fav"> ເກັບເປັນລາຍການປະຈຳ (ກົດເທື່ອດຽວບັນທຶກ)</label>
-    <div class="acts">
-      <p class="err" id="err" role="alert"></p>
-      <button type="button" class="danger" id="del">ລຶບ</button>
-      <button type="submit" class="primary">ບັນທຶກ</button>
-      <button type="submit" class="second" id="more">ບັນທຶກ ແລະ ເພີ່ມຕໍ່</button>
-    </div>
-  </form>
-</dialog>
-
-<dialog id="setDlg" aria-labelledby="setTitle">
-  <div class="dhead"><h2 id="setTitle">ຕັ້ງຄ່າ</h2><button class="x" data-close aria-label="ປິດ">×</button></div>
-  <h3>ຍອດເງິນເລີ່ມຕົ້ນ</h3>
-  <p class="hint">ເງິນທີ່ມີຢູ່ກ່ອນເລີ່ມຈົດ. ບໍ່ຖືກນັບເປັນລາຍຮັບ.</p>
-  <form id="openForm" novalidate></form>
-  <h3>ລາຍການປະຈຳ</h3>
-  <div id="favList"></div>
-  <h3>ໝວດໝູ່</h3>
-  <div id="cats"></div>
-  <form id="catForm" class="row">
-    <input id="catName" maxlength="40" placeholder="ຊື່ໝວດໝູ່ໃໝ່" aria-label="ຊື່ໝວດໝູ່ໃໝ່">
-    <select id="catType" aria-label="ປະເພດ"><option value="expense">ລາຍຈ່າຍ</option><option value="income">ລາຍຮັບ</option><option value="saving">ເງິນເກັບ</option></select>
-    <button class="primary">ເພີ່ມ</button>
-  </form>
-  <h3>ຂໍ້ມູນ</h3>
-  <p class="hint" id="lastBackup"></p>
-  <div class="stack">
-    <button id="backup" class="primary">ສຳຮອງຂໍ້ມູນ</button>
-    <button id="restore">ກູ້ຄືນຈາກໄຟລ໌ສຳຮອງ</button>
-    <button id="csv">ສົ່ງອອກ CSV (ເປີດໃນ Excel)</button>
-  </div>
-  <input type="file" id="file" hidden>
-</dialog>
-<dialog id="noteDlg" aria-labelledby="noteTitle">
-  <div class="dhead"><h2 id="noteTitle">ຈົດໄວ ຫຼື ວາງບັນທຶກເກົ່າ</h2><button class="x" data-close aria-label="ປິດ">×</button></div>
-  <p class="hint">ພິມແບບທີ່ເຄີຍຈົດ. ຖ້າບໍ່ໃສ່ວັນທີ ຈະໃຊ້ມື້ທີ່ເປີດຢູ່.</p>
-  <textarea id="notes" rows="6" aria-label="ບັນທຶກ" placeholder="30.000+140.000 {140.000 card}&#10;24/12: 100.000 water"></textarea>
-  <div class="row three">
-    <label>ບັນຊີ<select id="nAcc"><option>BCEL</option><option>JDB</option><option value="CASH">ເງິນສົດ</option></select></label>
-    <label>ປະເພດ<select id="nType"><option value="expense">ລາຍຈ່າຍ</option><option value="income">ລາຍຮັບ</option><option value="saving">ເງິນເກັບ</option></select></label>
-    <label>ປີ<input id="nYear" inputmode="numeric" maxlength="4"></label>
-  </div>
-  <div id="preview"></div>
-  <div class="acts"><button class="primary" id="importBtn" disabled>ບັນທຶກ</button></div>
-</dialog>
+<div id="app"></div>
+<nav id="nav" hidden></nav>
+<div id="sheets"></div>
+<div id="toast" role="status" aria-live="polite"></div>
 <script type="module" src="app.js"></script>
 </body>
 </html>

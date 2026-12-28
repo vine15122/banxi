@@ -1,0 +1,72 @@
+// rules.js — ກົດຕາມບັນຊີ, % ບໍລິສັດຫວຍ, ການກັນນັບຊ້ຳ
+import { S } from './db.js';
+
+export const ACTIONS = {
+  out: 'ລາຍຈ່າຍ', in: 'ລາຍຮັບ', lottery: 'ຂາຍຫວຍ', customer: 'ລູກຄ້າຈ່າຍຄ່າຫວຍ', prize: 'ເງິນລາງວັນລູກຄ້າ',
+  margin: 'ສ່ວນຕ່າງ', carry: 'ຕັດຍອດຍົກ', save: 'ອອມ', skip: 'ບໍ່ບັນທຶກ'
+};
+export const norm = s => String(s || '').normalize('NFC').toLowerCase()
+  .replace(/ໍາ/g, 'ຳ').replace(/ໍ([່-໋])າ/g, '$1ຳ').replace(/([່-໋])ໍາ/g, '$1ຳ').replace(/ຫນ/g, 'ໜ').replace(/ຫມ/g, 'ໝ').replace(/[\s.,()'"\-_/|:]/g, '');
+const grams = s => { const m = new Map(); for (let i = 0; i < s.length - 1; i++) { const g = s.slice(i, i + 2); m.set(g, (m.get(g) || 0) + 1); } return m; };
+export function similar(a, b) {                             // 0–1 (Dice)
+  a = norm(a); b = norm(b);
+  if (!a || !b) return 0;
+  if (a === b || (b.length > 4 && a.includes(b)) || (a.length > 6 && b.includes(a))) return 1;
+  const A = grams(a), B = grams(b); let hit = 0;
+  A.forEach((n, g) => { hit += Math.min(n, B.get(g) || 0); });
+  return 2 * hit / Math.max(1, a.length + b.length - 2);
+}
+// ເລກບັນຊີອາດຖືກປິດດ້ວຍ x: ທຽບຫົວ ແລະ ທ້າຍ
+export function sameAcct(a, b) {
+  const c = s => String(s || '').toLowerCase().replace(/[^0-9x]/g, '');
+  a = c(a); b = c(b);
+  if (a.replace(/x/g, '').length < 4 || b.replace(/x/g, '').length < 4) return false;
+  if (!/x/.test(a + b)) return a === b || (Math.min(a.length, b.length) >= 6 && (a.endsWith(b) || b.endsWith(a)));
+  const head = s => s.split('x')[0], tail = s => s.split('x').pop();
+  const h = Math.min(head(a).length, head(b).length), t = Math.min(tail(a).length, tail(b).length);
+  return h + t >= 4 && a.slice(0, h) === b.slice(0, h) && (t === 0 || a.slice(-t) === b.slice(-t));
+}
+// ຄືນ { rule, sure } — sure=false ແປວ່າຊື່ພຽງໃກ້ຄຽງ, ຕ້ອງໃຫ້ຄົນຢືນຢັນ
+export function matchRule({ name, acct }) {
+  let best = null, score = 0;
+  for (const r of S.rule) {
+    let s = Math.max(0, ...String(r.names || '').split(',').map(n => n.trim()).filter(Boolean).map(n => similar(name, n)));
+    if (acct && String(r.accts || '').split(',').some(a => sameAcct(acct, a))) s = 1;
+    if (s > score) { score = s; best = r; }
+  }
+  return score >= 0.7 ? { rule: best, sure: score >= 0.88 && !best.confirm } : null;
+}
+export function rateOn(rule, date) {                        // % ທີ່ໃຊ້ໃນວັນນັ້ນ
+  const list = [...(rule?.rates || [])].sort((a, b) => (a.from || '').localeCompare(b.from || ''));
+  return list.filter(r => !r.from || r.from <= date).pop() || list[0] || { disc: 0, coupon: 0 };
+}
+// ຈາກຍອດຈ່າຍຈິງ → ຍອດເຕັມ ແລະ ສ່ວນຫຼຸດ (ຄູປອງຫັກຈາກຍອດຫຼັງຫຼຸດ)
+export function fromPaid(paid, rate, useCoupon = true) {
+  const k = (1 - rate.disc / 100) * (1 - (useCoupon ? rate.coupon || 0 : 0) / 100);
+  return split(Math.round(paid / k), rate, useCoupon, paid);
+}
+export function fromFull(full, rate, useCoupon = true) { return split(full, rate, useCoupon); }
+function split(full, rate, useCoupon, paid) {
+  const disc = Math.round(full * rate.disc / 100);
+  const coupon = paid === undefined ? Math.round((full - disc) * (useCoupon ? rate.coupon || 0 : 0) / 100) : full - disc - paid;
+  return { full, disc, coupon, paid: paid ?? full - disc - coupon };
+}
+export const lotRules = () => S.rule.filter(r => r.action === 'lottery');
+
+const sec = t => { const [h, m, s] = (t || '').split(':').map(Number); return h * 3600 + m * 60 + (s || 0); };
+// ຫາລາຍການຊ້ຳ: 'same' = ອັນດຽວກັນແນ່, 'maybe' = ອາດຊ້ຳ
+export function findDup(it, list = S.tx, used = new Set()) {
+  let maybe = null;
+  for (const t of list) {
+    if (t.del || t === it || (it.id && t.id === it.id) || t.cur !== it.cur) continue;
+    const raw = t.raw ?? t.amount;
+    if (t.date === it.date && raw === it.raw) {
+      if (t.lot && it.lot && (!t.lot.draw || !it.lot.draw || t.lot.draw === it.lot.draw) && (!t.time || !it.time || Math.abs(sec(t.time) - sec(it.time)) < 600)) return { kind: 'same', t };
+      if (t.time && it.time && Math.abs(sec(t.time) - sec(it.time)) < 2) return { kind: 'same', t };
+      if (t.ref && t.ref === it.ref) return { kind: 'same', t };
+      if (!t.time && !t.lot && !it.lot && !used.has(t.id) && t.type === it.dir) maybe ||= { kind: 'maybe', t };
+    }
+    if (it.lot && t.cat === 'lottery' && !t.lot && t.date === it.date && Math.abs(t.amount - (it.lot.full - it.lot.paid)) <= t.amount * .06 && !used.has(t.id)) maybe = { kind: 'maybe', t };
+  }
+  return maybe;
+}
