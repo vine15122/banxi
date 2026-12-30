@@ -52,12 +52,16 @@ async function load() {
   STORES.forEach((s, i) => { S[s] = s === 'meta' ? Object.fromEntries(all[i].map(m => [m.id, m.v])) : all[i]; });
   for (const s of ['acc', 'cat']) S[s].sort((a, b) => (a.n ?? 99) - (b.n ?? 99));
 }
-export async function putMany(store, list) {
-  const t = db.transaction(store, 'readwrite');
-  list.forEach(o => t.objectStore(store).put(o));
-  await done(t);
-  for (const o of list) { const i = S[store].findIndex(x => x.id === o.id); i < 0 ? S[store].push(o) : S[store][i] = o; }
+// ຂຽນ ແລະ ລຶບຫຼາຍ store ໃນ transaction ດຽວ: ສຳເລັດໝົດ ຫຼື ບໍ່ປ່ຽນຫຍັງເລີຍ. puts = { tx: [..] }, dels = { tx: [id] }
+export async function writeAll(puts, dels = {}) {
+  const t = db.transaction([...new Set([...Object.keys(puts), ...Object.keys(dels)])], 'readwrite'), fin = done(t);
+  for (const s in puts) puts[s].forEach(o => t.objectStore(s).put(o));
+  for (const s in dels) dels[s].forEach(id => t.objectStore(s).delete(id));
+  await fin;
+  for (const s in puts) for (const o of puts[s]) { const i = S[s].findIndex(x => x.id === o.id); i < 0 ? S[s].push(o) : S[s][i] = o; }
+  for (const s in dels) S[s] = S[s].filter(x => !dels[s].includes(x.id));
 }
+export const putMany = (store, list) => writeAll({ [store]: list });
 export const put = async (store, o) => { o.id ||= uid(); await putMany(store, [o]); return o; };
 export async function remove(store, id) {
   const t = db.transaction(store, 'readwrite'); t.objectStore(store).delete(id); await done(t);
