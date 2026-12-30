@@ -9,7 +9,7 @@ import { goalAt, setGoal, limitAt, setLimit } from './goals.js';
 import { fixName, nameFrom, suggest, study, NEED } from './learn.js';
 import { readImage, readPdf, parseSlip, markFees, ready } from './slip.js';
 
-const VERSION = '2.3';
+const VERSION = '2.6';
 const $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const I = Object.fromEntries(Object.entries({
@@ -493,7 +493,7 @@ function settings() {
   const li = (a, n, d = '') => `<button class="row" data-a="${a}"><span class="g">${n}</span><span class="mut sm">${d}</span></button>`, lm = limitAt(S.meta.limits, 'LAK', today().slice(0, 7));
   const s = sheet('ຕັ້ງຄ່າ', () => `<div class="list">${li('budget', 'ເງິນໃຊ້ໄດ້ຕໍ່ມື້', lm.mode === 'manual' ? fmt(lm.amount) : 'ອັດຕະໂນມັດ')}${li('goal', 'ເປົ້າໝາຍອອມ')}${li('recs', 'ລາຍການປະຈຳເດືອນ', S.rec.length || '')}${li('rules', 'ກົດບັນຊີ ແລະ % ຫວຍ', S.rule.length || '')}${li('learned', 'ສິ່ງທີ່ຮຽນຈາກສະລິບ', learnRows().length || '')}${li('catsEdit', 'ໝວດ')}${li('accEdit', 'ບັນຊີ')}</div>
   <h2>ຂໍ້ມູນ</h2><div class="list">${li('backup', 'Backup', S.meta.backup ? 'ລ່າສຸດ ' + new Date(S.meta.backup).toLocaleDateString('en-GB') : 'ຍັງບໍ່ເຄີຍ')}${li('slip', 'ອ່ານຂໍ້ຄວາມຈາກທະນາຄານ')}${li('restore', 'ນຳເຂົ້າ / ກູ້ຄືນ backup')}${li('export', 'ສົ່ງອອກ Excel ຫຼື PDF')}</div>
-  <h2>ແອັບ</h2><div class="list">${li('pin', 'PIN ເປີດແອັບ', S.meta.pin ? 'ເປີດ' : 'ປິດ')}${li('ocr', 'ໂຫຼດຕົວອ່ານສະລິບໄວ້ໃຊ້ offline', '~10 MB')}${li('wipe', '<span class="cout">ລຶບຂໍ້ມູນທັງໝົດ</span>')}</div><p class="mut sm">ເວີຊັນ ${VERSION} · ຂໍ້ມູນຢູ່ໃນມືຖືເຄື່ອງນີ້ເທົ່ານັ້ນ</p>`);
+  <h2>ແອັບ</h2><div class="list">${S.meta.pin ? li('pinSet', 'ປ່ຽນ PIN') + li('pinOff', 'ປິດ PIN') : li('pinSet', 'ຕັ້ງ PIN ເປີດແອັບ', 'ປິດ')}${li('ocr', 'ໂຫຼດຕົວອ່ານສະລິບໄວ້ໃຊ້ offline', '~10 MB')}${li('wipe', '<span class="cout">ລຶບຂໍ້ມູນທັງໝົດ</span>')}</div><p class="mut sm">ເວີຊັນ ${VERSION} · ຂໍ້ມູນຢູ່ໃນມືຖືເຄື່ອງນີ້ເທົ່ານັ້ນ</p>`);
   s.on.closed = () => {}; return s;
 }
 const redraw = () => sheets.forEach(s => s.draw());
@@ -604,7 +604,18 @@ const G = {
     const s = sheet('Backup ພ້ອມແລ້ວ', () => '<p>ກົດເພື່ອເລືອກບ່ອນເກັບໄຟລ໌.</p><button class="btn" data-a="ok">ບັນທຶກໄຟລ໌</button>', { async ok() { if (await share(f, `banxi-backup-${today()}.json`) === true) { await setMeta('backup', Date.now()); s.close(); redraw(); } } }); },
   restore() { const el = document.createElement('input'); el.type = 'file'; el.accept = '.json,application/json'; el.hidden = true; document.body.append(el); setTimeout(() => el.remove(), 3e5); el.onchange = () => el.files[0] && run(async () => { const txt = await el.files[0].text(); let data = await readBackup(txt); if (!data) { const p = await askText('ກູ້ຄືນ backup', 'ລະຫັດຂອງໄຟລ໌', { type: 'password', yes: 'ເປີດ' }); if (!p) return; data = await readBackup(txt, p); }
     const has = live().length, s = sheet('ນຳເຂົ້າຂໍ້ມູນ', () => `<p>ໄຟລ໌ນີ້ມີ ${data.tx?.length || 0} ລາຍການ.</p><button class="btn" data-a="m">${has ? 'ລວມກັບຂໍ້ມູນປັດຈຸບັນ' : 'ນຳເຂົ້າ'}</button>${has ? `<button class="btn out" data-a="r">ແທນທີ່ຂໍ້ມູນປັດຈຸບັນ (${has} ລາຍການ)</button>` : ''}`, { async m() { await restore(data, false); s.close(); redraw(); toast('ນຳເຂົ້າແລ້ວ'); }, async r() { await restore(data, true); s.close(); redraw(); toast('ກູ້ຄືນແລ້ວ'); } }); }); el.click(); },
-  async pin() { if (S.meta.pin) { const p = await askText('ປິດ PIN', 'PIN ປັດຈຸບັນ', { type: 'password', yes: 'ປິດ PIN' }); if (!p) return; if ((await hashPin(p, S.meta.pin.salt)).h !== S.meta.pin.h) throw Error('PIN ບໍ່ຖືກ'); await setMeta('pin', null); } else { const p = await askText('ຕັ້ງ PIN', 'ຕົວເລກ 4 ໂຕ', { type: 'tel', yes: 'ຕັ້ງ PIN', hint: 'ຖ້າລືມ PIN ຕ້ອງຕິດຕັ້ງແອັບໃໝ່ ແລ້ວກູ້ຈາກ backup.' }); if (p === null) return; if (!/^\d{4}$/.test(p)) throw Error('PIN ຕ້ອງເປັນຕົວເລກ 4 ໂຕ'); await setMeta('pin', await hashPin(p)); toast('ຕັ້ງ PIN ແລ້ວ'); } redraw(); },
+  // ຕັ້ງ ຫຼື ປ່ຽນ PIN. ທຸກຊ່ອງໃນແຜ່ນດຽວ: iOS ບໍ່ເປີດແປ້ນພິມໃຫ້ຖ້າ focus ຫຼັງ await
+  pinSet() {
+    const old = S.meta.pin, name = old ? 'ປ່ຽນ PIN' : 'ຕັ້ງ PIN', inp = (id, lab) => field(lab, `<input id="${id}" class="pin" type="tel" maxlength="4" autocomplete="off">`);
+    const s = sheet(name, () => `${old ? inp('pin0', 'PIN ປັດຈຸບັນ') : ''}${inp('pin1', 'PIN ໃໝ່ (ຕົວເລກ 4 ໂຕ)')}${inp('pin2', 'ພິມ PIN ໃໝ່ອີກຄັ້ງ')}<p class="mut sm">ຖ້າລືມ PIN ຕ້ອງຕິດຕັ້ງແອັບໃໝ່ ແລ້ວກູ້ຈາກ backup.</p><button class="btn" data-a="yes">${name}</button>`, { yes: async () => {
+      const [a, b, c] = ['#pin0', '#pin1', '#pin2'].map(q => $(q)?.value.trim());
+      if (old && (await hashPin(a, old.salt)).h !== old.h) throw Error('PIN ປັດຈຸບັນບໍ່ຖືກ');
+      if (!/^\d{4}$/.test(b)) throw Error('PIN ໃໝ່ຕ້ອງເປັນຕົວເລກ 4 ໂຕ');
+      if (b !== c) throw Error('PIN ໃໝ່ສອງຊ່ອງບໍ່ກົງກັນ');
+      await setMeta('pin', await hashPin(b)); s.close(); redraw(); toast(old ? 'ປ່ຽນ PIN ແລ້ວ' : 'ຕັ້ງ PIN ແລ້ວ');
+    } }); $(old ? '#pin0' : '#pin1').focus();
+  },
+  async pinOff() { const p = await askText('ປິດ PIN', 'PIN ປັດຈຸບັນ', { type: 'password', yes: 'ປິດ PIN' }); if (!p) return; if ((await hashPin(p, S.meta.pin.salt)).h !== S.meta.pin.h) throw Error('PIN ບໍ່ຖືກ'); await setMeta('pin', null); toast('ປິດ PIN ແລ້ວ'); redraw(); },
   async ocr() { toast('ກຳລັງໂຫຼດ…'); await ready(); toast('ພ້ອມໃຊ້ offline ແລ້ວ'); },
   async wipe() { if (await ask('ລຶບຂໍ້ມູນທັງໝົດ', 'ທຸກລາຍການໃນເຄື່ອງນີ້ຈະຫາຍ ແລະ ກູ້ຄືນໄດ້ຈາກ backup ເທົ່ານັ້ນ.', 'ລຶບທັງໝົດ', 1)) { await wipe(); location.reload(); } }
 };

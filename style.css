@@ -135,3 +135,5 @@ select.chip{width:auto;min-height:44px;padding:4px 30px 4px 14px;border-radius:2
 #splash .slow{visibility:hidden;animation:slow 0s 8s forwards}@keyframes slow{to{visibility:visible}}
 #splash a{display:inline-flex;align-items:center;min-height:44px;padding:0 8px;color:var(--navy);font-weight:600}
 @media(prefers-reduced-motion:reduce){#splash{transition:none}#splash .load i{animation:none}}
+/* ເຊື່ອງ PIN ແຕ່ຍັງໄດ້ແປ້ນຕົວເລກ (type=password ຈະຂຶ້ນແປ້ນໜັງສື) */
+input.pin { -webkit-text-security: disc; }
