@@ -1,7 +1,8 @@
 // report.js — ຄິດຍອດ, Excel, PDF
 import { S, nameOf } from './db.js';
 import { settledIn, KIND, MODE, modeOf, rest, settled, status } from './carry.js';
-import { money, dmy, CUR, rateText } from './parser.js';
+import { money, dmy, CUR, rateText, addMonths, monthEnd } from './parser.js';
+import { goalAt, needMonthly } from './goals.js';
 const r2 = n => Math.round(n * 100) / 100, add = l => r2(l.reduce((a, x) => a + x.amount, 0));
 
 const net = l => r2(l.reduce((a, t) => a + (t.back ? -t.amount : t.amount), 0));
@@ -26,6 +27,15 @@ export const curUsed = () => Object.keys(CUR).filter(c => c === 'LAK' || live().
 export const savedAt = (to, cur) => net(live().filter(t => t.type === 'save' && t.to === to && t.cur === cur));   // ເງິນອອມສະສົມ
 // ແລກເງິນ 1 tx = ລາຍຈ່າຍຂອງສະກຸນທີ່ໃຫ້ (out) + ລາຍຮັບຂອງສະກຸນທີ່ໄດ້ (in). ແຍກກຸ່ມ, ບໍ່ປົນກັບລາຍຮັບ-ລາຍຈ່າຍປົກກະຕິ
 export const fxRows = (k, from, to, f = {}) => pick('fx', from, to).map(t => k === 'in' ? { ...t, cur: t.toCur, amount: t.toAmount, acc: t.toAcc } : t).filter(t => (!f.cur || t.cur === f.cur) && (!f.acc || t.acc === f.acc));
+// ບ່ອນອອມ ແຍກແຖວຕາມສະກຸນ, ສະເພາະທີ່ມີຍອດ
+export const places = () => S.acc.filter(x => x.save).flatMap(x => Object.keys(CUR).map(c => [x.name, c, savedAt(x.id, c)])).filter(x => x[2]);
+// ໜ້າອອມຂອງສະກຸນໜຶ່ງ. ອອມແລ້ວ = ອອມ − ຖອນ, ລວມທີ່ມາຈາກຍອດຍົກ
+export function savings(cur, day) {
+  const ym = day.slice(0, 7), y = day.slice(0, 4), G = S.meta.goals, sum = (a, z) => net(pick('save', a, z, { cur }));
+  const hist = [...Array(12)].map((_, i) => { const k = addMonths(ym, -i); return { ym: k, saved: sum(k + '-01', monthEnd(k)), goal: goalAt(G, cur, 'm', k) }; });
+  const year = { saved: sum(y + '-01-01', y + '-12-31'), goal: goalAt(G, cur, 'y', y) };
+  return { month: hist[0], year, need: needMonthly(year.goal, sum(y + '-01-01', addMonths(ym, -1) + '-31'), +ym.slice(5), cur), hist };
+}
 export function byCat(list) {
   const m = {}; list.forEach(t => { m[t.cat] = r2((m[t.cat] || 0) + t.amount); });
   const sum = add(list) || 1;

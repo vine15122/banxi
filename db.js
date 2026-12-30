@@ -1,4 +1,5 @@
 // db.js — ເກັບຂໍ້ມູນໃນເຄື່ອງດ້ວຍ IndexedDB. ທຸກຢ່າງຢູ່ໃນ S (memory) ແລະ ຂຽນລົງ DB ພ້ອມກັນ
+import { fromBudget } from './goals.js';
 export const STORES = ['tx', 'acc', 'cat', 'rule', 'carry', 'rec', 'meta'];
 export const S = { tx: [], acc: [], cat: [], rule: [], carry: [], rec: [], meta: {} };
 // ຊື່ສະເພາະ: ທຸກເວັບໃນ <ຊື່>.github.io ໃຊ້ບ່ອນເກັບຂໍ້ມູນຮ່ວມກັນ, ຊື່ທົ່ວໄປຈຶ່ງອາດຕຳກັບແອັບອື່ນ
@@ -29,10 +30,13 @@ export async function open() {
     await putMany('cat', ['out', 'in'].flatMap(k => CAT[k].map(([id, name], i) => ({ id, name, kind: k, n: i }))));
     await setMeta('init', 1);
   }
+  await upgrade();
   const old = Date.now() - 30 * 864e5;                       // ລຶບຖາວອນຫຼັງ 30 ວັນ
   for (const t of S.tx.filter(t => t.del && t.del < old)) await remove('tx', t.id);
   navigator.storage?.persist?.().catch(() => {});
 }
+// ຂໍ້ມູນຈາກເວີຊັນ ຫຼື backup ເກົ່າ: ເພີ່ມສິ່ງທີ່ຂາດ, ບໍ່ລຶບຂອງເກົ່າ
+async function upgrade() { const g = !S.meta.goals && fromBudget(S.meta.budget); if (g) await setMeta('goals', g); }
 // ເວີຊັນ 1.0 ເກັບໄວ້ໃນ DB ຊື່ 'banxi': ສຳເນົາມາເທື່ອດຽວ, ບໍ່ແຕະຕ້ອງຂອງເກົ່າ
 async function fromV1() {
   if (!(await indexedDB.databases?.())?.some(x => x.name === 'banxi')) return;
@@ -111,7 +115,7 @@ export async function restore(data, replace) {
     if (s === 'meta') Object.entries({ ...data.meta, init: 1, ...(pin && { pin }) }).forEach(([id, v]) => o.put({ id, v }));
     else (data[s] || []).forEach(x => x && x.id && o.put(x));
   }
-  await done(t); await load();
+  await done(t); await load(); await upgrade();
 }
 export async function wipe() {
   db.close(); await wrap(indexedDB.deleteDatabase(DB));

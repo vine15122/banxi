@@ -119,6 +119,8 @@ select.chip{width:auto;min-height:44px;padding:4px 30px 4px 14px;border-radius:2
 .kbd .entry .sheet{padding-bottom:8px}.kbd .foot{padding-bottom:10px;bottom:0}.kbd .sheet:has(.foot){padding-bottom:0}
 .mid>.chips.scroll{margin-top:10px}
 
+.goal{min-height:44px;padding:0 4px;color:var(--navy);font-weight:600}.hist{padding:7px 0}.hist .bar{height:5px;margin-top:3px}
+
 /* ---- Splash ---- */
 #splash{position:fixed;inset:0;z-index:50;background:var(--bg);color:var(--ink);display:flex;flex-direction:column;align-items:center;text-align:center;padding:calc(env(safe-area-inset-top) + 16px) calc(env(safe-area-inset-right) + 24px) calc(env(safe-area-inset-bottom) + 16px) calc(env(safe-area-inset-left) + 24px);transition:opacity .2s}
 #splash.bye{opacity:0;pointer-events:none}
