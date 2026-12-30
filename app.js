@@ -7,9 +7,10 @@ import { KIND, MODE, WAYS, modeOf, rest, settled, status, openList, settle, unse
 import { pick, totals, byCat, lotterySum, curUsed, live, savedAt, fxRows, places, savings, spendable, toExcel, toPdf, share } from './report.js';
 import { goalAt, setGoal, limitAt, setLimit } from './goals.js';
 import { fixName, nameFrom, suggest, study, NEED } from './learn.js';
+import { faceOk, faceAdd, faceCheck } from './face.js';
 import { readImage, readPdf, parseSlip, markFees, ready } from './slip.js';
 
-const VERSION = '2.6';
+const VERSION = '2.7';
 const $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const I = Object.fromEntries(Object.entries({
@@ -493,7 +494,7 @@ function settings() {
   const li = (a, n, d = '') => `<button class="row" data-a="${a}"><span class="g">${n}</span><span class="mut sm">${d}</span></button>`, lm = limitAt(S.meta.limits, 'LAK', today().slice(0, 7));
   const s = sheet('ຕັ້ງຄ່າ', () => `<div class="list">${li('budget', 'ເງິນໃຊ້ໄດ້ຕໍ່ມື້', lm.mode === 'manual' ? fmt(lm.amount) : 'ອັດຕະໂນມັດ')}${li('goal', 'ເປົ້າໝາຍອອມ')}${li('recs', 'ລາຍການປະຈຳເດືອນ', S.rec.length || '')}${li('rules', 'ກົດບັນຊີ ແລະ % ຫວຍ', S.rule.length || '')}${li('learned', 'ສິ່ງທີ່ຮຽນຈາກສະລິບ', learnRows().length || '')}${li('catsEdit', 'ໝວດ')}${li('accEdit', 'ບັນຊີ')}</div>
   <h2>ຂໍ້ມູນ</h2><div class="list">${li('backup', 'Backup', S.meta.backup ? 'ລ່າສຸດ ' + new Date(S.meta.backup).toLocaleDateString('en-GB') : 'ຍັງບໍ່ເຄີຍ')}${li('slip', 'ອ່ານຂໍ້ຄວາມຈາກທະນາຄານ')}${li('restore', 'ນຳເຂົ້າ / ກູ້ຄືນ backup')}${li('export', 'ສົ່ງອອກ Excel ຫຼື PDF')}</div>
-  <h2>ແອັບ</h2><div class="list">${S.meta.pin ? li('pinSet', 'ປ່ຽນ PIN') + li('pinOff', 'ປິດ PIN') : li('pinSet', 'ຕັ້ງ PIN ເປີດແອັບ', 'ປິດ')}${li('ocr', 'ໂຫຼດຕົວອ່ານສະລິບໄວ້ໃຊ້ offline', '~10 MB')}${li('wipe', '<span class="cout">ລຶບຂໍ້ມູນທັງໝົດ</span>')}</div><p class="mut sm">ເວີຊັນ ${VERSION} · ຂໍ້ມູນຢູ່ໃນມືຖືເຄື່ອງນີ້ເທົ່ານັ້ນ</p>`);
+  <h2>ແອັບ</h2><div class="list">${S.meta.pin ? li('pinSet', 'ປ່ຽນ PIN') + (S.meta.face ? li('faceOff', 'ປິດ Face ID', 'ເປີດ') : faceOk() ? li('faceOn', 'ເປີດ Face ID') : '') + li('pinOff', 'ປິດ PIN') : li('pinSet', 'ຕັ້ງ PIN ເປີດແອັບ', 'ປິດ')}${li('ocr', 'ໂຫຼດຕົວອ່ານສະລິບໄວ້ໃຊ້ offline', '~10 MB')}${li('wipe', '<span class="cout">ລຶບຂໍ້ມູນທັງໝົດ</span>')}</div><p class="mut sm">ເວີຊັນ ${VERSION} · ຂໍ້ມູນຢູ່ໃນມືຖືເຄື່ອງນີ້ເທົ່ານັ້ນ</p>`);
   s.on.closed = () => {}; return s;
 }
 const redraw = () => sheets.forEach(s => s.draw());
@@ -537,8 +538,10 @@ function listOf(k) {
 }
 function lock() {
   let p = ''; $('#nav').hidden = $('#dock').hidden = true; sheets.slice().reverse().forEach(s => { s.on.closed = null; s.el.remove(); }); sheets.length = 0; V.locked = true;
-  const d = m => { app.innerHTML = `<div class="lock"><h1>ໃສ່ PIN</h1><div class="dots">${'●'.repeat(p.length)}${'○'.repeat(4 - p.length)}</div><div class="cout sm" style="height:24px">${m || ''}</div><div class="keys">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'bs'].map(k => k ? `<button data-a="pinKey" data-v="${k}" aria-label="${k === 'bs' ? 'ລຶບ' : k}">${k === 'bs' ? I.bs : k}</button>` : '<span></span>').join('')}</div></div>`; };
-  G.pinKey = async x => { p = x.v === 'bs' ? p.slice(0, -1) : (p + x.v).slice(0, 4); d(); if (p.length === 4) { const ok = (await hashPin(p, S.meta.pin.salt)).h === S.meta.pin.h; p = ''; if (ok) { V.locked = false; draw(); if (V.boot) V.boot(); } else d('PIN ບໍ່ຖືກ'); } }; d();
+  const d = m => { app.innerHTML = `<div class="lock"><h1>ໃສ່ PIN</h1><div class="dots">${'●'.repeat(p.length)}${'○'.repeat(4 - p.length)}</div><div class="cout sm" style="height:24px">${m || ''}</div><div class="keys">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'bs'].map(k => k ? `<button data-a="pinKey" data-v="${k}" aria-label="${k === 'bs' ? 'ລຶບ' : k}">${k === 'bs' ? I.bs : k}</button>` : '<span></span>').join('')}</div>${S.meta.face && faceOk() ? '<button class="btn sec" data-a="faceKey">ສະແກນໜ້າ</button>' : ''}</div>`; };
+  const unlock = () => { if (!V.locked) return; V.locked = false; draw(); if (V.boot) V.boot(); };
+  G.pinKey = async x => { p = x.v === 'bs' ? p.slice(0, -1) : (p + x.v).slice(0, 4); d(); if (p.length === 4) { const ok = (await hashPin(p, S.meta.pin.salt)).h === S.meta.pin.h; p = ''; if (ok) unlock(); else d('PIN ບໍ່ຖືກ'); } };
+  G.faceKey = async () => { let ok = false; try { ok = await faceCheck(S.meta.face); } catch (e) { console.error(e); } if (ok) unlock(); else if (V.locked) d('ສະແກນບໍ່ຜ່ານ, ລອງໃໝ່ ຫຼື ໃສ່ PIN'); }; d();
 }
 
 // iPhone ບາງເທື່ອຕ້ອງການໃຫ້ກົດອີກເທື່ອຫຼັງສ້າງໄຟລ໌ແລ້ວ
@@ -615,7 +618,12 @@ const G = {
       await setMeta('pin', await hashPin(b)); s.close(); redraw(); toast(old ? 'ປ່ຽນ PIN ແລ້ວ' : 'ຕັ້ງ PIN ແລ້ວ');
     } }); $(old ? '#pin0' : '#pin1').focus();
   },
-  async pinOff() { const p = await askText('ປິດ PIN', 'PIN ປັດຈຸບັນ', { type: 'password', yes: 'ປິດ PIN' }); if (!p) return; if ((await hashPin(p, S.meta.pin.salt)).h !== S.meta.pin.h) throw Error('PIN ບໍ່ຖືກ'); await setMeta('pin', null); toast('ປິດ PIN ແລ້ວ'); redraw(); },
+  async pinOff() { const p = await askText('ປິດ PIN', 'PIN ປັດຈຸບັນ', { type: 'password', yes: 'ປິດ PIN' }); if (!p) return; if ((await hashPin(p, S.meta.pin.salt)).h !== S.meta.pin.h) throw Error('PIN ບໍ່ຖືກ'); await setMeta('face', null); await setMeta('pin', null); toast('ປິດ PIN ແລ້ວ'); redraw(); },
+  async faceOn() {
+    let f; try { f = await faceAdd(); } catch (e) { console.error(e); throw Error('ເປີດ Face ID ບໍ່ສຳເລັດ, ລອງໃໝ່'); }
+    await setMeta('face', f); redraw(); toast('ເປີດ Face ID ແລ້ວ');
+  },
+  async faceOff() { if (!await ask('ປິດ Face ID', 'ຈະໃຊ້ PIN ຢ່າງດຽວ. Passkey ຂອງ banxi ຍັງຢູ່ໃນແອັບ Passwords, ລຶບເອງໄດ້.', 'ປິດ Face ID')) return; await setMeta('face', null); redraw(); toast('ປິດ Face ID ແລ້ວ'); },
   async ocr() { toast('ກຳລັງໂຫຼດ…'); await ready(); toast('ພ້ອມໃຊ້ offline ແລ້ວ'); },
   async wipe() { if (await ask('ລຶບຂໍ້ມູນທັງໝົດ', 'ທຸກລາຍການໃນເຄື່ອງນີ້ຈະຫາຍ ແລະ ກູ້ຄືນໄດ້ຈາກ backup ເທົ່ານັ້ນ.', 'ລຶບທັງໝົດ', 1)) { await wipe(); location.reload(); } }
 };
