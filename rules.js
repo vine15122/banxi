@@ -75,21 +75,50 @@ export function cutDup(it, list) {
   return !it.cut ? null : list.find(t => t !== it && !t.del && !t.cut && (t.time || t.src === 'slip') && (!t.img || t.img !== it.img) && t.cur === it.cur && (t.raw ?? t.amount) === it.raw && (!t.dir || t.dir === it.dir)
     && (it.date && !it.miss ? t.date === it.date : !!t.img && t.app === it.app) && (!it.time || t.time === it.time) && (!it.name || !(t.name || t.note) || similar(it.name, t.name || t.note) >= .5)) || null;
 }
-// ຫາລາຍການຊ້ຳ: 'same' = ອັນດຽວກັນແນ່, 'maybe' = ອາດຊ້ຳ
+const gap = (a, b) => Math.abs(sec(a) - sec(b));
+const isBill = x => x.kind === 'bill' || x.lot?.est === false;
+// ສອງລາຍການຫວຍ ວັນ ແລະ ຍອດດຽວກັນ. ສະລິບ + ບິນ ຫ່າງບໍ່ຮອດ 10 ນາທີ = ການຂາຍດຽວກັນ; ນອກນັ້ນຕ້ອງຖາມ ເພາະອາດເປັນ 2 ບິນແທ້
+function lotDup(it, t) {
+  if (t.lot.draw && it.lot.draw && t.lot.draw !== it.lot.draw) return '';
+  if (!t.time || !it.time) return 'same';
+  const full = t.billTime || (t.lot.est === false && t.ref);   // ມີທັງສະລິບ ແລະ ບິນແລ້ວ
+  return isBill(it) !== isBill(t) && !full && gap(t.time, it.time) < 600 ? 'same' : 'ask';
+}
+// ຫາລາຍການຊ້ຳ: 'same' = ອັນດຽວກັນແນ່, 'ask' = ຫວຍ ຕ້ອງຖາມ, 'maybe' = ອາດຊ້ຳ. pair = ຈັບຄູ່ສະລິບກັບບິນ (ໃຊ້ໄດ້ເທື່ອດຽວ)
 export function findDup(it, list = S.tx, used = new Set()) {
-  let maybe = null;
+  let maybe = null, pair = null, ask = null;
   for (const t of list) {
     if (t.del || t === it || (it.id && t.id === it.id)) continue;
     if (t.type === 'fx') { const k = fxDup(it, t); if (k === 'same') return { kind: k, t }; if (k && !used.has(t.id)) maybe ||= { kind: k, t }; continue; }
     if (t.cur !== it.cur) continue;
     const raw = t.raw ?? t.amount;
     if (t.date === it.date && raw === it.raw && !(t.dir && it.dir && t.dir !== it.dir)) {   // ໂອນລະຫວ່າງບັນຊີຕົນເອງ: ອອກ ແລະ ເຂົ້າ ບໍ່ແມ່ນອັນດຽວກັນ
-      if (t.lot && it.lot && (!t.lot.draw || !it.lot.draw || t.lot.draw === it.lot.draw) && (!t.time || !it.time || Math.abs(sec(t.time) - sec(it.time)) < 600)) return { kind: 'same', t };
-      if (t.time && it.time && Math.abs(sec(t.time) - sec(it.time)) < 2) return { kind: 'same', t };
+      if (it.time && [t.time, t.billTime].some(x => x && gap(x, it.time) < 2)) return { kind: 'same', t };
       if (sameRef(t.ref, it.ref)) return { kind: 'same', t };
+      if (t.lot && it.lot) { const k = used.has(t.id) ? '' : lotDup(it, t); if (k === 'same') pair ||= { kind: k, t, pair: true }; else if (k) ask ||= { kind: k, t }; }
       if (!t.time && !t.lot && !it.lot && !used.has(t.id) && t.type === it.dir) maybe ||= { kind: 'maybe', t };
     }
     if (it.lot && t.cat === 'lottery' && !t.lot && t.date === it.date && Math.abs(t.amount - (it.lot.full - it.lot.paid)) <= t.amount * .06 && !used.has(t.id)) maybe = { kind: 'maybe', t };
   }
-  return maybe;
+  return pair || ask || maybe;
+}
+// ສະລິບ/ບິນທີ່ເລືອກພ້ອມກັນ: ຕັ້ງ dup ໃຫ້ອັນທີ່ຊ້ຳກັນເອງ. ບິນຢູ່, ສະລິບອອກ
+export function pairBatch(items) {
+  const done = it => it.dup === 'same' || it.dup === 'upd', as = x => ({ ...x, id: x.key, amount: x.raw }), near = (a, b) => a.raw === b.raw && a.date === b.date && a.cur === b.cur;
+  items.forEach((it, i) => {                                 // ຮູບດຽວກັນ ຫຼື ລາຍການດຽວກັນໃນ 2 ຮູບ
+    if (done(it) || it.ok) return;                           // ok = ຜູ້ໃຊ້ຕອບແລ້ວວ່າຄົນລະອັນ
+    for (const x of items.slice(0, i)) { if (x.cut || !near(x, it) || (x.kind === 'bill') !== (it.kind === 'bill')) continue; const k = findDup(it, [as(x)])?.kind; if (k === 'same') { Object.assign(it, { dup: 'same', dupT: null, dupI: null }); return; } if (k === 'ask' && x.img !== it.img && !done(x) && !it.dup) Object.assign(it, { dup: 'ask', dupT: null, dupI: x }); }
+  });
+  const used = new Set();
+  for (const want of ['same', 'ask']) for (const it of items) {   // ຄູ່ທີ່ແນ່ນອນກ່ອນ, ແລ້ວຈຶ່ງຖາມ
+    if (done(it) || it.ok || it.kind === 'bill' || !it.lot || (want === 'ask' && it.dup === 'ask')) continue;
+    const x = items.find(x => x.kind === 'bill' && !done(x) && !used.has(x.key) && near(x, it) && findDup(it, [as(x)])?.kind === want);
+    if (x) { used.add(x.key); Object.assign(it, { dup: want, dupT: null, dupI: x }); if (want === 'same' && it.time) x.slip = { time: it.time, ref: it.ref }; }
+  }
+}
+// ຜູ້ໃຊ້ຕອບວ່າ "ອັນດຽວກັນ"
+export function sameSale(it) {
+  const t = it.dupT;
+  if (t && isBill(it) && t.lot?.est) it.dup = 'upd';
+  else { it.dup = 'same'; if (it.kind !== 'bill' && it.time) { if (t && isBill(t) && !t.billTime) it.link = t.id; else if (it.dupI?.kind === 'bill') it.dupI.slip = { time: it.time, ref: it.ref }; } }
 }

@@ -59,8 +59,10 @@ async function load() {
 // ຂຽນ ແລະ ລຶບຫຼາຍ store ໃນ transaction ດຽວ: ສຳເລັດໝົດ ຫຼື ບໍ່ປ່ຽນຫຍັງເລີຍ. puts = { tx: [..] }, dels = { tx: [id] }
 export async function writeAll(puts, dels = {}) {
   const t = db.transaction([...new Set([...Object.keys(puts), ...Object.keys(dels)])], 'readwrite'), fin = done(t);
-  for (const s in puts) puts[s].forEach(o => t.objectStore(s).put(o));
-  for (const s in dels) dels[s].forEach(id => t.objectStore(s).delete(id));
+  try {
+    for (const s in puts) puts[s].forEach(o => t.objectStore(s).put(o));
+    for (const s in dels) dels[s].forEach(id => t.objectStore(s).delete(id));
+  } catch (e) { fin.catch(() => {}); try { t.abort(); } catch {} throw e; }   // ບໍ່ abort = ສ່ວນທີ່ຂຽນໄປແລ້ວຈະຄ້າງຢູ່
   await fin;
   for (const s in puts) for (const o of puts[s]) { const i = S[s].findIndex(x => x.id === o.id); i < 0 ? S[s].push(o) : S[s][i] = o; }
   for (const s in dels) S[s] = S[s].filter(x => !dels[s].includes(x.id));
