@@ -5,9 +5,10 @@ import { ACTIONS, matchRule, rateOn, fromPaid, fromFull, lotRules, findDup, cutD
 import { KIND, MODE, WAYS, modeOf, rest, settled, status, openList, settle, unsettle, dropCarry, ownerOf, settledIn } from './carry.js';
 import { pick, totals, byCat, lotterySum, curUsed, live, savedAt, fxRows, places, savings, spendable, toExcel, toPdf, share } from './report.js';
 import { goalAt, setGoal, limitAt, setLimit } from './goals.js';
+import { fixName, nameFrom, suggest, study, NEED } from './learn.js';
 import { readImage, readPdf, parseSlip, markFees, ready } from './slip.js';
 
-const VERSION = '2.1';
+const VERSION = '2.2';
 const $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const I = Object.fromEntries(Object.entries({
@@ -388,9 +389,11 @@ const allKnown = () => [...S.tx, ...S.carry.flatMap(c => (c.settles || []).filte
 function setLot(it, useCoupon) { const r = get('rule', it.rule) || lotRules()[0]; it.rule = r?.id; if (it.kind === 'bill') return; if (!r) { it.lot = null; return; } const rate = rateOn(r, it.date); it.cp = useCoupon ?? (rate.coupon > 0); it.lot = { ...fromPaid(it.raw, rate, it.cp), draw: it.draw, est: true }; }
 function prep(it) {
   Object.assign(it, { id: undefined, key: uid(), acc: it.acc || (it.app === 'jdb' ? 'jdb' : 'bcel'), cat: 'none', act: '' }); it.miss = !it.date; it.date ||= today(); it.time ||= '';
-  const hit = it.kind === 'bill' ? null : matchRule(it), r = hit?.rule;
+  if (it.kind !== 'bill') fixName(S.meta.learn, it);
+  const hit = it.kind === 'bill' ? null : matchRule(it) || (it.fixed ? matchRule({ ...it, name: it.ocr }) : null), r = hit?.rule, p = r || it.fee || it.kind === 'bill' ? null : suggest(S.meta.learn, it);
   if (it.kind === 'bill') it.act = 'lottery'; else if (it.fee) { it.act = 'out'; it.cat = 'fee'; }
   else if (r) { it.act = r.action; it.cat = r.cat || it.cat; it.rule = r.action === 'lottery' ? r.id : undefined; it.why = hit.sure ? '' : 'ຢືນຢັນ'; it.by = r.label || r.names; if (r.action === 'customer' && it.dir === 'out') { it.act = ''; } }
+  else if (p) { it.act = p.act; const c = p.cat && get('cat', p.cat); if (c && !c.off) it.cat = p.cat; it.known = true; if (!['in', 'out'].includes(p.act)) it.why = 'ເຄີຍເລືອກແບບນີ້'; }   // ບໍ່ນັບເຂົ້າຍອດ → ໃຫ້ຢືນຢັນ
   else if (it.dir === 'out' && (/ຫວຍ/.test(it.name) || (it.draw && it.name))) { it.act = 'lottery'; it.why = 'ຢືນຢັນ'; }
   else if (it.dir === 'in' && /ຫວຍ|ເລກ|huay|lott/i.test(it.memo || '')) { it.act = 'customer'; it.why = 'ຢືນຢັນ'; }
   else if (it.dir === 'out' && it.name) { it.act = 'out'; it.cat = guessCat(it.note); }
@@ -431,7 +434,7 @@ function reviewSheet(items, bad = []) {
     if (dup) return `<div class="card mut"><span class="tag">ມີແລ້ວ</span> <span class="n">${it.dir === 'in' ? '+' : '−'}${money(it.raw, it.cur)}</span> · ${esc(it.note)} · ${dmy(it.date).slice(0, 5)} ${it.time.slice(0, 5)} <button class="btn txt" data-a="force" data-k="${it.key}">ບໍ່ຊ້ຳ, ເອົາເຂົ້າ</button></div>`;
     const skip = it.act === 'skip', box = `<input type="checkbox" data-m="on" data-k="${it.key}"${it.act && !skip ? ' checked' : ''}${it.act ? '' : ' disabled'} aria-label="ບັນທຶກລາຍການນີ້">`, amtH = `<b class="n ${it.dir === 'in' ? 'cin' : 'cout'}">${it.dir === 'in' ? '+' : it.dir ? '−' : ''}${money(it.raw, it.cur)}</b>`;
     if (!ed && it.act) return `<div class="card pickrow ${skip ? 'off' : ''}">${box}<button class="g" data-a="ed" data-k="${it.key}"><span class="ln"><b class="t">${esc(it.note) || 'ບໍ່ມີລາຍລະອຽດ'}</b>${amtH}</span><span class="sm mut">${dmy(it.date).slice(0, 5)} · ${ACTIONS[it.act]}${(it.act === 'out' || it.act === 'in') && !['none', 'inone'].includes(it.cat) ? ' · ' + esc(nameOf('cat', it.cat)) : ''}${it.act === 'lottery' && L ? ` <b class="cin n">+${fmt(L.full - it.raw)}</b>` : ''}${it.act === 'fx' ? ` ${it.dir === 'in' ? '←' : '→'} <b class="n">${money(parseNum(it.fx.str, it.fx.cur) || 0, it.fx.cur)}${it.fx.cur === 'LAK' ? ' ₭' : ''}</b>` : ''}</span>
-      ${it.warn || it.miss || it.why || it.dup || (it.act === 'lottery' && L?.est) ? `<span class="tags">${it.warn || it.miss ? '<span class="tag b">ກວດຕົວເລກ/ວັນທີ</span>' : ''}${it.why ? '<span class="tag w">ແມ່ນບໍ່?</span>' : ''}${it.dup === 'maybe' && it.merge ? '<span class="tag">ແທນອັນເກົ່າ</span>' : ''}${it.dup === 'upd' ? '<span class="tag g">ປ່ຽນເປັນຍອດຈິງ</span>' : ''}${it.act === 'lottery' && L?.est ? '<span class="tag w">ປະເມີນ</span>' : ''}</span>` : ''}</button></div>`;
+      ${it.warn || it.miss || it.why || it.dup || it.known || it.fixed || (it.act === 'lottery' && L?.est) ? `<span class="tags">${it.warn || it.miss ? '<span class="tag b">ກວດຕົວເລກ/ວັນທີ</span>' : ''}${it.why ? '<span class="tag w">ແມ່ນບໍ່?</span>' : ''}${it.known || it.fixed ? '<span class="tag">ຈື່ໄດ້</span>' : ''}${it.dup === 'maybe' && it.merge ? '<span class="tag">ແທນອັນເກົ່າ</span>' : ''}${it.dup === 'upd' ? '<span class="tag g">ປ່ຽນເປັນຍອດຈິງ</span>' : ''}${it.act === 'lottery' && L?.est ? '<span class="tag w">ປະເມີນ</span>' : ''}</span>` : ''}</button></div>`;
     if (!it.act && !ed) return `<div class="card warn"><button class="ln" style="width:100%;text-align:left" data-a="ed" data-k="${it.key}"><span class="g"><b class="t">${esc(it.note) || 'ບໍ່ມີລາຍລະອຽດ'}</b><span class="sm mut">${dmy(it.date).slice(0, 5)} ${it.time.slice(0, 5)} · ແມ່ນຫຍັງ?</span></span>${amtH}</button><div class="chips" style="margin-top:8px">${(it.dir === 'in' ? [['in', 'ລາຍຮັບ'], ['customer', 'ຄ່າຫວຍ'], ['skip', 'ໂອນເອງ']] : [['out', 'ລາຍຈ່າຍ'], ...(carr().length ? [['carry', 'ຕັດຍອດຍົກ']] : []), ['skip', 'ໂອນເອງ']]).map(([k, n]) => `<button class="chip" data-a="as" data-k="${it.key}" data-v="${k}">${n}</button>`).join('')}<button class="chip" data-a="ed" data-k="${it.key}">ອື່ນ…</button></div></div>`;
     return `<div class="card stack ${!it.act ? 'warn' : ''}"><div style="display:flex;gap:12px">${it.src ? `<button data-a="pic" data-k="${it.key}" aria-label="ເບິ່ງຮູບ"><img class="thumb" src="${it.src}" alt=""></button>` : ''}<div style="flex:1;min-width:0"><b class="n ${it.dir === 'in' ? 'cin' : 'cout'}" style="font-size:20px">${it.dir === 'in' ? '+' : it.dir ? '−' : ''}${money(it.raw, it.cur)}</b><div style="overflow-wrap:anywhere">${esc(it.note) || '<span class="mut">ບໍ່ມີລາຍລະອຽດ</span>'}</div><div class="sm mut">${dmy(it.date)} ${it.time.slice(0, 5)}</div></div><button class="cn" data-a="ed" data-k="${it.key}" style="color:var(--navy);min-height:44px;min-width:44px;align-self:start;font-weight:600">ພັບ</button></div>
     ${it.warn || it.miss || it.why || it.dup === 'upd' ? `<div class="chips">${it.warn ? `<span class="tag b" style="white-space:normal">${it.warn}</span>` : ''}${it.miss ? '<span class="tag b">ອ່ານວັນທີບໍ່ອອກ, ໃຊ້ມື້ນີ້</span>' : ''}${it.why ? `<span class="tag w">${it.why}: ແມ່ນບໍ່?</span>` : ''}${it.dup === 'upd' ? '<span class="tag g">ປ່ຽນຍອດປະເມີນເປັນຍອດຈິງ</span>' : ''}</div>` : ''}
@@ -458,7 +461,8 @@ function reviewSheet(items, bad = []) {
         if (k === 'fx.rate') { it.fx.x = 0; fxCalc(it); put1('str', it.fx.str); } else if (k === 'fx.str') { const x = rateOf(it.cur, it.raw, it.fx.cur, parseNum(v, it.fx.cur)); if (x) { it.fx.x = x; put1('rate', fmt(x, 'USD')); } } else { if (k === 'fx.cur') { it.fx.str = it.fx.rate = ''; it.fx.x = 0; } s.draw(); } return; }
       if (k === 'on') { if (v) it.act = it.was || (it.dir === 'in' ? 'in' : 'out'); else { it.was = it.act; it.act = 'skip'; } it.why = ''; if (it.act === 'in' && it.cat === 'none') it.cat = 'inone'; s.draw(); return; }
       if (k === 'raw' || k === 'full' || k === 'margin') { const n = parseNum(v, it.cur) || 0; if (k === 'full') it.lot.full = n; else it[k] = n; if (it.kind === 'bill' && it.act === 'lottery') { it.lot.paid = it.raw; it.lot.disc = it.lot.full - it.raw - it.lot.coupon; it.warn = ''; } else if (it.act === 'lottery') setLot(it, it.cp); else if (it.act === 'fx') fxCalc(it); el.onblur = () => s.box.contains(el) && s.draw(); return; }
-      if (k === 'note') { it.note = v; return; }
+      if (k === 'note') { it.note = v; it.typed = true; return; }
+      if (k === 'act' || k === 'cat') it.known = false;
       it[k] = v; if (k === 'act') { it.why = ''; it.by = ''; if (v === 'lottery' && it.kind !== 'bill') setLot(it); if (v !== 'lottery' && it.kind !== 'bill') it.lot = undefined; if (v === 'in') it.cat = 'inone'; if (v === 'out') it.cat = guessCat(it.note); if (v === 'save') it.to = accs(true)[0]?.[0]; if (v === 'fx') it.fx ||= { str: '', rate: '', cur: it.cur === 'LAK' ? 'THB' : 'LAK', acc: it.acc }; if (v === 'carry') it.carry = carr().find(c => c.cur === it.cur && (it.dir === 'in' ? c.kind === 'plus' : c.kind === 'minus'))?.id || ''; }
       if (k === 'rule' || k === 'cp') setLot(it, k === 'cp' ? v : it.cp); if (k === 'date') { it.miss = false; if (it.act === 'lottery') setLot(it, it.cp); }
       s.draw();
@@ -468,6 +472,7 @@ function reviewSheet(items, bad = []) {
       for (const it of L) { if (!(it.raw > 0)) throw Error(`ໃສ່ຈຳນວນຂອງ "${it.note || dmy(it.date)}" ກ່ອນ`); if (it.act === 'lottery' && !(it.lot?.full > it.raw)) throw Error('ຍອດເຕັມຂອງບິນຫວຍຕ້ອງຫຼາຍກວ່າຈ່າຍຕົວຈິງ'); if (it.act === 'margin' && !(it.margin > 0)) throw Error('ໃສ່ສ່ວນຕ່າງທີ່ໄດ້ກ່ອນ'); if (it.act === 'fx') { const x = fxSides(it); if (!(x.amount > 0 && x.toAmount > 0) || x.cur === x.toCur) throw Error('ແລກເງິນ: ໃສ່ເລດ ຫຼື ຈຳນວນຂອງອີກຝັ່ງກ່ອນ'); } if (it.act === 'carry' && !it.carry) throw Error('ເລືອກຍອດຍົກທີ່ຈະຕັດກ່ອນ'); if (it.act === 'carry' && it.raw > rest(get('carry', it.carry))) throw Error('ຈຳນວນໃນສະລິບຫຼາຍກວ່າຍອດທີ່ຍັງຄ້າງ'); }
       // ສະລິບສອງຝັ່ງຂອງການແລກດຽວກັນ → ເກັບອັນດຽວ
       L = L.filter((it, i) => it.act !== 'fx' || !L.slice(0, i).some(o => o.act === 'fx' && (o.dir === 'in') !== (it.dir === 'in') && o.date === it.date && ['cur', 'amount', 'toCur', 'toAmount'].every(k => fxSides(o)[k] === fxSides(it)[k])));
+      L.forEach(it => { const n = nameFrom(it); if (n) it.renamed = it.name = n; });
       let at = Date.now();
       for (const it of L) {
         const mg = it.dup === 'maybe' && it.merge, b = { id: it.old || (mg ? it.dupT.id : uid()), at: at++, date: it.date, time: it.time, cur: it.cur, acc: it.acc, note: it.note.trim(), raw: it.raw, amount: it.raw, ref: it.ref, dir: it.dir, src: 'slip' };
@@ -481,6 +486,7 @@ function reviewSheet(items, bad = []) {
         else await put('tx', { ...b, type: it.act, cat: it.act === 'skip' ? undefined : it.cat });
         if (it.keep && it.name && !matchRule(it)) await put('rule', { names: it.name.replace(/,/g, ' '), accts: it.acct && it.acct.replace(/\D/g, '').length > 7 ? it.acct : '', action: it.act, cat: ['in', 'out'].includes(it.act) ? it.cat : undefined, ...(it.act === 'lottery' && { rates: get('rule', it.rule)?.rates || [] }) });
       }
+      try { await setMeta('learn', study(S.meta.learn, L, Date.now())); } catch (e) { console.error(e); }   // ຮຽນບໍ່ສຳເລັດ ບໍ່ໃຫ້ກະທົບລາຍການທີ່ບັນທຶກແລ້ວ
       const left = items.filter(i => i.dup !== 'same' && !i.act); items.splice(0, items.length, ...left);
       const nr = L.filter(i => i.act !== 'skip').length; toast(nr ? `ບັນທຶກ ${nr} ລາຍການແລ້ວ` : 'ຮັບຮູ້ແລ້ວ, ບໍ່ໄດ້ບັນທຶກ'); if (left.length) s.draw(); else s.close();
     }
@@ -490,12 +496,18 @@ function reviewSheet(items, bad = []) {
 /* ---------- ຕັ້ງຄ່າ ---------- */
 function settings() {
   const li = (a, n, d = '') => `<button class="row" data-a="${a}"><span class="g">${n}</span><span class="mut sm">${d}</span></button>`, lm = limitAt(S.meta.limits, 'LAK', today().slice(0, 7));
-  const s = sheet('ຕັ້ງຄ່າ', () => `<div class="list">${li('budget', 'ເງິນໃຊ້ໄດ້ຕໍ່ມື້', lm.mode === 'manual' ? fmt(lm.amount) : 'ອັດຕະໂນມັດ')}${li('goal', 'ເປົ້າໝາຍອອມ')}${li('recs', 'ລາຍການປະຈຳເດືອນ', S.rec.length || '')}${li('rules', 'ກົດບັນຊີ ແລະ % ຫວຍ', S.rule.length || '')}${li('catsEdit', 'ໝວດ')}${li('accEdit', 'ບັນຊີ')}</div>
+  const s = sheet('ຕັ້ງຄ່າ', () => `<div class="list">${li('budget', 'ເງິນໃຊ້ໄດ້ຕໍ່ມື້', lm.mode === 'manual' ? fmt(lm.amount) : 'ອັດຕະໂນມັດ')}${li('goal', 'ເປົ້າໝາຍອອມ')}${li('recs', 'ລາຍການປະຈຳເດືອນ', S.rec.length || '')}${li('rules', 'ກົດບັນຊີ ແລະ % ຫວຍ', S.rule.length || '')}${li('learned', 'ສິ່ງທີ່ຮຽນຈາກສະລິບ', learnRows().length || '')}${li('catsEdit', 'ໝວດ')}${li('accEdit', 'ບັນຊີ')}</div>
   <h2>ຂໍ້ມູນ</h2><div class="list">${li('backup', 'Backup', S.meta.backup ? 'ລ່າສຸດ ' + new Date(S.meta.backup).toLocaleDateString('en-GB') : 'ຍັງບໍ່ເຄີຍ')}${li('slip', 'ອ່ານຂໍ້ຄວາມຈາກທະນາຄານ')}${li('restore', 'ນຳເຂົ້າ / ກູ້ຄືນ backup')}${li('export', 'ສົ່ງອອກ Excel ຫຼື PDF')}</div>
   <h2>ແອັບ</h2><div class="list">${li('pin', 'PIN ເປີດແອັບ', S.meta.pin ? 'ເປີດ' : 'ປິດ')}${li('ocr', 'ໂຫຼດຕົວອ່ານສະລິບໄວ້ໃຊ້ offline', '~10 MB')}${li('wipe', '<span class="cout">ລຶບຂໍ້ມູນທັງໝົດ</span>')}</div><p class="mut sm">ເວີຊັນ ${VERSION} · ຂໍ້ມູນຢູ່ໃນມືຖືເຄື່ອງນີ້ເທົ່ານັ້ນ</p>`);
   s.on.closed = () => {}; return s;
 }
 const redraw = () => sheets.forEach(s => s.draw());
+const learnRows = () => { const L = S.meta.learn || {}; return [...Object.entries(L.names || {}).map(([k, x]) => ['names', k, x.to, `ອ່ານໄດ້: ${x.from}`]), ...Object.entries(L.picks || {}).filter(([, x]) => x.n >= NEED).map(([k, x]) => ['picks', k, x.name, `${x.dir === 'in' ? 'ເງິນເຂົ້າ' : 'ເງິນອອກ'} → ${ACTIONS[x.act]}${x.cat && x.cat !== 'inone' ? ' · ' + nameOf('cat', x.cat) : ''}`])]; };
+function learnSheet() {
+  const s = sheet('ສິ່ງທີ່ຮຽນຈາກສະລິບ', () => { const L = learnRows(); return `<p class="mut sm">ແກ້ຊື່ເທື່ອດຽວ ຫຼື ເລືອກປະເພດຄືກັນ ${NEED} ເທື່ອ ແອັບຈະເຮັດໃຫ້ເອງ. ບໍ່ຮຽນຈຳນວນເງິນ ຫຼື ວັນທີ.</p>${L.length ? `<div class="list">${L.map(([t, k, a, b]) => `<div class="row"><span class="g"><b class="t">${esc(a)}</b><span class="t sm mut">${esc(b)}</span></span><button class="btn txt" style="width:auto" data-a="forget" data-v="${t}" data-k="${esc(k)}" aria-label="ລືມ ${esc(a)}">ລືມ</button></div>`).join('')}</div>` : '<p class="mut">ຍັງບໍ່ມີ.</p>'}`; }, {
+    async forget(d) { const L = structuredClone(S.meta.learn); delete L[d.v][d.k]; await setMeta('learn', L); redraw(); }
+  });
+}
 function rulesSheet() {
   const s = sheet('ກົດບັນຊີ ແລະ % ຫວຍ', () => `<p class="mut sm">ເມື່ອຊື່ ຫຼື ເລກບັນຊີໃນສະລິບກົງກັບກົດ ລະບົບຈະເລືອກໃຫ້ເອງ.</p>${S.rule.length ? `<div class="list">${S.rule.map(r => `<button class="row" data-a="one" data-id="${r.id}"><span class="g"><b class="t">${esc(r.label || r.names || r.accts)}</b><span class="t sm mut">${ACTIONS[r.action]}${r.action === 'lottery' ? ` ${rateOn(r, today()).disc}%${rateOn(r, today()).coupon ? ` + ຄູປອງ ${rateOn(r, today()).coupon}%` : ''}` : r.cat ? ' · ' + esc(nameOf('cat', r.cat)) : ''}${r.confirm ? ' · ຢືນຢັນກ່ອນ' : ''}</span></span></button>`).join('')}</div>` : ''}<div class="two"><button class="btn sec" data-a="one" data-v="lottery">+ ບໍລິສັດຫວຍ</button><button class="btn sec" data-a="one" data-v="skip">+ ບັນຊີ</button></div>`, { one(d) { ruleSheet(get('rule', d.id), d.v, () => s.draw()); } });
 }
@@ -579,7 +591,7 @@ document.addEventListener('keydown', e => {
 const G = {
   reload() { location.reload(); },
   period, filter, go(d) { V.tab = 'rep'; V.k = d.v; V.mode = 'month'; V.d = today(); V.f = {}; draw(); scrollTo(0, 0); },
-  tab(d) { if (V.tab === d.v) { scrollTo({ top: 0, behavior: 'smooth' }); return; } V.tab = d.v; draw(); scrollTo(0, 0); }, add(d) { entry(null, { type: d.v }); }, slip() { slipSheet(); }, settings, rules: rulesSheet, more() { V.all = true; draw(); },
+  tab(d) { if (V.tab === d.v) { scrollTo({ top: 0, behavior: 'smooth' }); return; } V.tab = d.v; draw(); scrollTo(0, 0); }, add(d) { entry(null, { type: d.v }); }, slip() { slipSheet(); }, settings, rules: rulesSheet, learned: learnSheet, more() { V.all = true; draw(); },
   side(d) { V.k = d.v; V.f.cat = ''; V.all = false; draw(); }, cat(d) { V.f.cat = V.f.cat === d.v ? '' : d.v; draw(); },
   move(d) { const n = +d.v; V.d = V.mode === 'day' ? addDays(V.d, n) : V.mode === 'week' ? addDays(V.d, 7 * n) : addMonths(V.d.slice(0, 7), V.mode === 'year' ? 12 * n : n) + '-01'; V.f.cat = ''; V.all = false; draw(); },
   lm(d) { V.lm = addMonths(V.lm, +d.v); draw(); }, lot() { lotSheet(); }, pass() { entry(null, { type: 'pass' }); }, newCarry, carry(d) { carrySheet(d.id); }, listOf(d) { listOf(d.v); },
