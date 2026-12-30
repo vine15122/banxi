@@ -36,6 +36,8 @@ export const dmy = s => s ? s.split('-').reverse().join('/') : '';
 export const addDays = (s, n) => { const d = toDate(s); d.setDate(d.getDate() + n); return iso(d); };
 export const addMonths = (ym, n) => { const [y, m] = ym.split('-').map(Number); const d = new Date(y, m - 1 + n, 1); return iso(d).slice(0, 7); };
 export const monthEnd = ym => addDays(addMonths(ym, 1) + '-01', -1);
+// ວັນຄົບກຳນົດໃນເດືອນນັ້ນ: ເດືອນສັ້ນໃຊ້ມື້ສຸດທ້າຍ (31 → 28/02)
+export const dueDay = (day, ym) => Math.min(day, +monthEnd(ym).slice(8));
 export const monthName = ym => { const [y, m] = ym.split('-'); return `ເດືອນ ${+m}/${y}`; };
 const DAY = ['ວັນອາທິດ', 'ວັນຈັນ', 'ວັນອັງຄານ', 'ວັນພຸດ', 'ວັນພະຫັດ', 'ວັນສຸກ', 'ວັນເສົາ'];
 export const dayName = s => s === today() ? 'ມື້ນີ້' : s === addDays(today(), -1) ? 'ມື້ວານ' : `${DAY[toDate(s).getDay()]} ${dmy(s)}`;

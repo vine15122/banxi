@@ -1,12 +1,12 @@
 // app.js — ໜ້າຈໍ ແລະ ການໃຊ້ງານ
 import { S, open, put, putMany, remove, setMeta, get, nameOf, uid, hashPin, exportBackup, readBackup, restore, wipe } from './db.js';
-import { CUR, evalExpr, parseNum, fmt, money, editable, today, dmy, addDays, addMonths, monthEnd, monthName, dayName, toDate } from './parser.js';
+import { CUR, evalExpr, parseNum, fmt, money, editable, today, dmy, addDays, addMonths, monthEnd, dueDay, monthName, dayName, toDate } from './parser.js';
 import { ACTIONS, matchRule, rateOn, fromPaid, fromFull, lotRules, findDup, similar } from './rules.js';
 import { KIND, rest, settled, status, openList, settle, unsettle, settledIn } from './carry.js';
 import { pick, totals, byCat, lotterySum, curUsed, live, toExcel, toPdf, share } from './report.js';
 import { readImage, readPdf, parseSlip, ready } from './slip.js';
 
-const VERSION = '1.3';
+const VERSION = '1.5';
 const $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const I = Object.fromEntries(Object.entries({
@@ -83,11 +83,13 @@ function home() {
   const t0 = today(), ym = t0.slice(0, 7), a = ym + '-01', z = monthEnd(ym), m = totals(a, z), d = totals(t0, t0), b = S.meta.budget;
   const other = curUsed().filter(c => c !== 'LAK').map(c => [c, totals(a, z, c)]).filter(([, s]) => s.in || s.out || s.save || s.plus || s.minus);
   const lines = [['ອອມ', m.save, '', '−'], ['ຍົກຕໍ່ທີ່ຕັດ', m.plus, 'cin', '+'], ['ຍົກຫັກຕໍ່ທີ່ຕັດ', m.minus, 'cout', '−']].filter(l => l[1]);
-  const due = S.rec.filter(r => r.last !== ym && r.day <= +t0.slice(8)), open = openList(['minus', 'plus']), chk = live().filter(t => t.chk).length;
+  const due = S.rec.filter(r => r.last !== ym && dueDay(r.day, ym) <= +t0.slice(8)), open = openList(['minus', 'plus']), chk = live().filter(t => t.chk).length;
   const age = S.meta.backup ? Math.floor((Date.now() - S.meta.backup) / 864e5) : null, L = live().filter(t => t.type !== 'skip'), todayTx = L.filter(t => t.date === t0).sort((x, y) => (y.at || 0) - (x.at || 0));
   let bud = '';
   if (b?.spend) { const left = b.spend - m.out, dl = +z.slice(8) - +t0.slice(8) + 1;
     bud = `<button class="card bud ${left < 0 ? 'cout' : ''}" data-a="budget"><span class="ln"><span>${left < 0 ? 'ເກີນງົບ' : 'ໃຊ້ໄດ້ອີກ'} <b class="n">${fmt(Math.abs(left))}</b></span><span class="mut sm n">${left < 0 ? Math.round(m.out / b.spend * 100) + '%' : `ມື້ລະ ${fmt(Math.floor(left / dl))}`}</span></span><span class="bar" style="color:var(--${left < 0 ? 'out' : 'navy'})"><i style="width:${Math.min(100, m.out / b.spend * 100)}%"></i></span></button>`; }
+  if (b?.save) { const ok = m.save >= b.save, p = Math.max(0, Math.min(100, m.save / b.save * 100));
+    bud += `<button class="card bud" data-a="budget"><span class="ln"><span>${ok ? 'ອອມຮອດເປົ້າແລ້ວ' : 'ອອມແລ້ວ'} <b class="n">${fmt(m.save)}</b></span><span class="mut sm n">ເປົ້າ ${fmt(b.save)}</span></span><span class="bar" style="color:var(--in)"><i style="width:${p}%"></i></span></button>`; }
   const tile = (k, n, v, dv, c) => `<button class="tile ${c}" data-a="go" data-v="${k}"><span>${n}</span><b class="n">${fmt(v)}</b><small class="n">ມື້ນີ້ ${fmt(dv)}</small></button>`;
   const alerts = [open.length && ['tab', 'carry', 'ຍອດຍົກຍັງບໍ່ໄດ້ຕັດ', open.length === 1 ? money(rest(open[0]), open[0].cur) : open.length + ' ລາຍການ'], chk && ['listOf', 'chk', 'ລາຍການຕ້ອງກວດ', chk],
     L.length > 4 && (age === null || age >= 7) && ['backup', '', age === null ? 'ຍັງບໍ່ເຄີຍ backup' : `ບໍ່ໄດ້ backup ${age} ວັນ`, I.r]].filter(Boolean);
@@ -208,7 +210,7 @@ function newCarry({ v: kind, amt, cur = 'LAK', from }, _e, _x, c) {
 }
 function carrySheet(id) {
   const m = { amt: '', date: today(), note: '' }, c = () => get('carry', id); m.amt = editable(rest(c()), c().cur);
-  const s = sheet(c().name, () => { const k = c(); return `<section class="eq"><span class="mut">${KIND[k.kind]} · ${status(k)}</span><div class="big n">${money(rest(k), k.cur)}</div><dl><div><dt>ຍອດຕັ້ງ ${dmy(k.date)}</dt><dd class="n">${money(k.amount, k.cur)}</dd></div>${(k.settles || []).map(x => `<div><dt>ຕັດ ${dmy(x.date)}${x.note ? ' · ' + esc(x.note) : ''} <button class="cout sm" data-a="undo" data-id="${x.id}">ຍົກເລີກ</button></dt><dd class="n">−${money(x.amount, k.cur)}</dd></div>`).join('')}</dl>${k.note ? `<p class="mut">${esc(k.note)}</p>` : ''}</section>
+  const s = sheet(c().name, () => { const k = c(); return `<section class="eq"><span class="mut">${KIND[k.kind]} · ${status(k)}</span><div class="big n">${money(rest(k), k.cur)}</div><dl><div><dt>ຍອດຕັ້ງ ${dmy(k.date)}</dt><dd class="n">${money(k.amount, k.cur)}</dd></div>${(k.settles || []).map(x => `<div><dt>ຕັດ ${dmy(x.date)}${x.note ? ' · ' + esc(x.note) : ''} <button class="cout sm undo" data-a="undo" data-id="${x.id}">ຍົກເລີກ</button></dt><dd class="n">−${money(x.amount, k.cur)}</dd></div>`).join('')}</dl>${k.note ? `<p class="mut">${esc(k.note)}</p>` : ''}</section>
     ${rest(k) > 0 ? `<h2>${k.kind === 'cust' ? 'ລູກຄ້າຈ່າຍ' : 'ຕັດຊຳລະ'}</h2><div class="two">${field('ຈຳນວນ', inp('amt', m.amt, 'inputmode="decimal"'))}${field('ວັນທີ', inp('date', m.date, 'type="date"'))}</div>${field('ໝາຍເຫດ', inp('note', m.note))}<button class="btn" data-a="do">${k.kind === 'cust' ? 'ຮັບເງິນແລ້ວ' : 'ຕັດຊຳລະ'}</button>${k.kind === 'cust' ? '<button class="btn sec" data-a="bad">ລູກຄ້າບໍ່ຈ່າຍ → ບັນທຶກເປັນລາຍຈ່າຍ</button>' : ''}` : ''}
     <div class="two"><button class="btn txt" data-a="edit">ແກ້ໄຂ</button><button class="btn bad" data-a="del">ລຶບ</button></div>`; }, {
     set(k, v) { m[k] = v; }, async undo(d) { if (await ask('ຍົກເລີກການຕັດ', 'ຍອດນີ້ຈະກັບໄປເປັນຍອດຄ້າງ.', 'ຍົກເລີກການຕັດ')) { const x = c().settles.find(y => y.id === d.id); if (x.tx && get('tx', x.tx)) await put('tx', { ...get('tx', x.tx), del: Date.now() }); await unsettle(c(), d.id); m.amt = editable(rest(c()), c().cur); s.draw(); } },
@@ -364,7 +366,7 @@ function reviewSheet(items, bad = []) {
 /* ---------- ຕັ້ງຄ່າ ---------- */
 function settings() {
   const li = (a, n, d = '') => `<button class="row" data-a="${a}"><span class="g">${n}</span><span class="mut sm">${d}</span></button>`, b = S.meta.budget;
-  const s = sheet('ຕັ້ງຄ່າ', () => `<div class="list">${li('budget', 'ງົບເດືອນ', b?.spend ? fmt(b.spend) : 'ຍັງບໍ່ຕັ້ງ')}${li('recs', 'ລາຍການປະຈຳເດືອນ', S.rec.length || '')}${li('rules', 'ກົດບັນຊີ ແລະ % ຫວຍ', S.rule.length || '')}${li('catsEdit', 'ໝວດ')}${li('accEdit', 'ບັນຊີ')}</div>
+  const s = sheet('ຕັ້ງຄ່າ', () => `<div class="list">${li('budget', 'ງົບເດືອນ', b?.spend ? fmt(b.spend) : b?.save ? 'ອອມ ' + fmt(b.save) : 'ຍັງບໍ່ຕັ້ງ')}${li('recs', 'ລາຍການປະຈຳເດືອນ', S.rec.length || '')}${li('rules', 'ກົດບັນຊີ ແລະ % ຫວຍ', S.rule.length || '')}${li('catsEdit', 'ໝວດ')}${li('accEdit', 'ບັນຊີ')}</div>
   <h2>ຂໍ້ມູນ</h2><div class="list">${li('backup', 'Backup', S.meta.backup ? 'ລ່າສຸດ ' + new Date(S.meta.backup).toLocaleDateString('en-GB') : 'ຍັງບໍ່ເຄີຍ')}${li('slip', 'ອ່ານຂໍ້ຄວາມຈາກທະນາຄານ')}${li('restore', 'ນຳເຂົ້າ / ກູ້ຄືນ backup')}${li('export', 'ສົ່ງອອກ Excel ຫຼື PDF')}</div>
   <h2>ແອັບ</h2><div class="list">${li('pin', 'PIN ເປີດແອັບ', S.meta.pin ? 'ເປີດ' : 'ປິດ')}${li('ocr', 'ໂຫຼດຕົວອ່ານສະລິບໄວ້ໃຊ້ offline', '~10 MB')}${li('wipe', '<span class="cout">ລຶບຂໍ້ມູນທັງໝົດ</span>')}</div><p class="mut sm">ເວີຊັນ ${VERSION} · ຂໍ້ມູນຢູ່ໃນມືຖືເຄື່ອງນີ້ເທົ່ານັ້ນ</p>`);
   s.on.closed = () => {}; return s;
@@ -395,8 +397,8 @@ function namesSheet(store, title, kinds) {
 function recSheet() {
   const one = r => { const m = { name: '', type: 'in', cat: 'salary', cur: 'LAK', acc: 'bcel', day: 1, ...r, amt: r ? editable(r.amount, r.cur) : '' };
     const e = sheet('ລາຍການປະຈຳ', () => `${seg('ty', [['in', 'ຮັບ'], ['out', 'ຈ່າຍ']], m.type)}${field('ຊື່', inp('name', m.name))}<div class="two">${field('ຈຳນວນ', inp('amt', m.amt, 'inputmode="decimal"'))}${field('ວັນທີຂອງເດືອນ (1–31)', inp('day', m.day, 'inputmode="numeric"'))}${field('ໝວດ', sel('cat', cats(m.type), m.cat))}${field('ບັນຊີ', sel('acc', accs(), m.acc))}</div><button class="btn" data-a="ok">ບັນທຶກ</button>${r ? '<button class="btn bad" data-a="del">ລຶບ</button>' : ''}`, {
-      set(k, v) { m[k] = v; }, ty(d) { m.type = d.v; m.cat = d.v === 'in' ? 'salary' : 'none'; e.draw(); }, async ok() { const n = parseNum(m.amt); if (!m.name.trim() || !(n > 0)) throw Error('ໃສ່ຊື່ ແລະ ຈຳນວນກ່ອນ'); const { amt, ...o } = m; await put('rec', { ...o, amount: n, day: Math.min(28, Math.max(1, +m.day || 1)) }); e.close(); s.draw(); }, async del() { await remove('rec', r.id); e.close(); s.draw(); } }); };
-  const s = sheet('ລາຍການປະຈຳເດືອນ', () => `<p class="mut sm">ຮອດວັນທີແລ້ວ ໜ້າຫຼັກຈະຖາມໃຫ້ຢືນຢັນ, ບໍ່ບັນທຶກເອງ.</p>${S.rec.length ? `<div class="list">${S.rec.map(r => `<button class="row" data-a="one" data-id="${r.id}"><span class="g"><b class="t">${esc(r.name)}</b><span class="sm mut">ວັນທີ ${r.day}</span></span><b class="n ${r.type === 'in' ? 'cin' : 'cout'}">${money(r.amount, r.cur)}</b></button>`).join('')}</div>` : ''}<button class="btn sec" data-a="one">+ ເພີ່ມ</button>`, { one: d => one(get('rec', d.id)) });
+      set(k, v) { m[k] = v; }, ty(d) { m.type = d.v; m.cat = d.v === 'in' ? 'salary' : 'none'; e.draw(); }, async ok() { const n = parseNum(m.amt); if (!m.name.trim() || !(n > 0)) throw Error('ໃສ່ຊື່ ແລະ ຈຳນວນກ່ອນ'); const { amt, ...o } = m; await put('rec', { ...o, amount: n, day: Math.min(31, Math.max(1, Math.floor(+m.day) || 1)) }); e.close(); s.draw(); }, async del() { await remove('rec', r.id); e.close(); s.draw(); } }); };
+  const s = sheet('ລາຍການປະຈຳເດືອນ', () => `<p class="mut sm">ຮອດວັນທີແລ້ວ ໜ້າຫຼັກຈະຖາມໃຫ້ຢືນຢັນ, ບໍ່ບັນທຶກເອງ. ວັນທີ 29–31: ເດືອນສັ້ນໃຊ້ມື້ສຸດທ້າຍ.</p>${S.rec.length ? `<div class="list">${S.rec.map(r => `<button class="row" data-a="one" data-id="${r.id}"><span class="g"><b class="t">${esc(r.name)}</b><span class="sm mut">ວັນທີ ${r.day}</span></span><b class="n ${r.type === 'in' ? 'cin' : 'cout'}">${money(r.amount, r.cur)}</b></button>`).join('')}</div>` : ''}<button class="btn sec" data-a="one">+ ເພີ່ມ</button>`, { one: d => one(get('rec', d.id)) });
 }
 function listOf(k) {
   const T = { save: 'ອອມ', pass: 'ເງິນຜ່ານ', skip: 'ບໍ່ໄດ້ບັນທຶກ', chk: 'ຕ້ອງກວດ', del: 'ຖັງຂີ້ເຫຍື້ອ' };
@@ -480,10 +482,18 @@ function draw() {
   const n = $('#nav'); n.hidden = false; $('#dock').hidden = V.tab !== 'home'; document.body.classList.toggle('docked', V.tab === 'home');
   n.innerHTML = [['home', 'ໜ້າຫຼັກ', I.home], ['rep', 'ກວດຄືນ', I.book], ['lot', 'ຫວຍ', I.lot], ['carry', 'ຍອດຍົກ', I.carry]].map(([k, t, i]) => `<button data-a="tab" data-v="${k}"${V.tab === k ? ' aria-current="page"' : ''}>${i}${t}</button>`).join('');
 }
+// ປິດ splash: ສະແດງຢ່າງໜ້ອຍ 500ms ນັບແຕ່ຂຶ້ນຈໍ ເພື່ອບໍ່ໃຫ້ກະພິບ
+function hideSplash(shown) {
+  const el = $('#splash'), still = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  setTimeout(() => { el.classList.add('bye'); setTimeout(() => el.remove(), still ? 0 : 200); }, Math.max(0, 500 - (performance.now() - shown)));
+}
 async function boot() {
-  try { await open(); } catch (e) { console.error(e); app.innerHTML = `<h1>ເປີດບ່ອນເກັບຂໍ້ມູນບໍ່ໄດ້</h1><p>ກວດວ່າບໍ່ໄດ້ໃຊ້ໂໝດສ່ວນຕົວ (Private) ແລ້ວລອງໃໝ່.</p><button class="btn" data-a="reload">ລອງໃໝ່</button><p class="mut sm">ເວີຊັນ ${VERSION} · ${esc(e?.name)}: ${esc(e?.message)}</p>`; return; }
+  const shown = performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? performance.now();
+  try { await open(); } catch (e) { console.error(e); $('#splash').remove(); app.innerHTML = `<h1>ເປີດບ່ອນເກັບຂໍ້ມູນບໍ່ໄດ້</h1><p>ກວດວ່າບໍ່ໄດ້ໃຊ້ໂໝດສ່ວນຕົວ (Private) ແລ້ວລອງໃໝ່.</p><button class="btn" data-a="reload">ລອງໃໝ່</button><p class="mut sm">ເວີຊັນ ${VERSION} · ${esc(e?.name)}: ${esc(e?.message)}</p>`; return; }
   V.boot = async () => { V.boot = null; if (!location.search.includes('share=1')) return; history.replaceState(0, '', './'); const c = await caches.open('ledger-pwa-share'), ks = await c.keys(), fs = await Promise.all(ks.map(async k => (await c.match(k)).blob())); await caches.delete('ledger-pwa-share'); if (fs.length) run(() => slipSheet().files(fs)); };
+  $('#splash [role=status]').textContent = 'ກຳລັງກຽມໜ້າຈໍ…';
   if (S.meta.pin) lock(); else { draw(); V.boot(); }
+  hideSplash(shown);
   let hid = 0, day = today();
   document.addEventListener('visibilitychange', () => { if (document.hidden) { hid = Date.now(); return; } if (S.meta.pin && !V.locked && Date.now() - hid > 6e4) lock(); else if (day !== today()) { day = today(); if (!sheets.length) draw(); } });
   if ('serviceWorker' in navigator) {
