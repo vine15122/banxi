@@ -10,12 +10,13 @@ import { fixName, nameFrom, suggest, study, NEED } from './learn.js';
 import { faceOk, faceAdd, faceCheck } from './face.js';
 import { readImage, readPdf, parseSlip, markFees, ready } from './slip.js';
 
-const VERSION = '2.7';
+const VERSION = '2.8';
 const $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const I = Object.fromEntries(Object.entries({
   home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', book: 'M5 4h12a2 2 0 012 2v14H7a2 2 0 01-2-2zM9 9h6M9 13h6', slip: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6', lot: 'M4 8h16v3a2 2 0 000 4v3H4v-3a2 2 0 000-4zM14 8v10',
-  carry: 'M4 9h13l-4-4M20 15H7l4 4', save: 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 8a4 4 0 100 8 4 4 0 000-8zM12 11.9v.2', gear: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5', x: 'M6 6l12 12M18 6L6 18', l: 'M15 5l-7 7 7 7', r: 'M9 5l7 7-7 7', bs: 'M9 6h11v12H9l-6-6zM12 10l4 4M16 10l-4 4', se: 'M11 4a7 7 0 100 14 7 7 0 000-14zM16 16l4.5 4.5', fi: 'M4 6h16M7 12h10M10 18h4', dn: 'M6 9l6 6 6-6', dl: 'M12 4v11M7 11l5 5 5-5M5 20h14'
+  carry: 'M4 9h13l-4-4M20 15H7l4 4', save: 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 8a4 4 0 100 8 4 4 0 000-8zM12 11.9v.2', gear: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5', x: 'M6 6l12 12M18 6L6 18', l: 'M15 5l-7 7 7 7', r: 'M9 5l7 7-7 7', bs: 'M9 6h11v12H9l-6-6zM12 10l4 4M16 10l-4 4', se: 'M11 4a7 7 0 100 14 7 7 0 000-14zM16 16l4.5 4.5', fi: 'M4 6h16M7 12h10M10 18h4', dn: 'M6 9l6 6 6-6', dl: 'M12 4v11M7 11l5 5 5-5M5 20h14',
+  fp: 'M18.9 7a8 8 0 011.1 5v1a6 6 0 00.8 3M8 11a4 4 0 018 0v1a10 10 0 002 6M12 11v2a14 14 0 002.5 8M8 15a18 18 0 001.8 6M4.9 19a22 22 0 01-.9-7v-1a8 8 0 0112-6.95'
 }).map(([k, d]) => [k, `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`]));
 const V = { tab: 'home', mode: 'month', d: today(), from: '', to: '', k: 'out', f: {}, all: false, lm: today().slice(0, 7) };
 
@@ -538,7 +539,7 @@ function listOf(k) {
 }
 function lock() {
   let p = ''; $('#nav').hidden = $('#dock').hidden = true; sheets.slice().reverse().forEach(s => { s.on.closed = null; s.el.remove(); }); sheets.length = 0; V.locked = true;
-  const d = m => { app.innerHTML = `<div class="lock"><h1>ໃສ່ PIN</h1><div class="dots">${'●'.repeat(p.length)}${'○'.repeat(4 - p.length)}</div><div class="cout sm" style="height:24px">${m || ''}</div><div class="keys">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'bs'].map(k => k ? `<button data-a="pinKey" data-v="${k}" aria-label="${k === 'bs' ? 'ລຶບ' : k}">${k === 'bs' ? I.bs : k}</button>` : '<span></span>').join('')}</div>${S.meta.face && faceOk() ? '<button class="btn sec" data-a="faceKey">ສະແກນໜ້າ</button>' : ''}</div>`; };
+  const d = m => { app.innerHTML = `<div class="lock"><h1>ໃສ່ PIN</h1><div class="dots">${'●'.repeat(p.length)}${'○'.repeat(4 - p.length)}</div><div class="cout sm" style="height:24px">${m || ''}</div><div class="keys">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'bs'].map(k => k ? `<button data-a="pinKey" data-v="${k}" aria-label="${k === 'bs' ? 'ລຶບ' : k}">${k === 'bs' ? I.bs : k}</button>` : S.meta.face && faceOk() ? `<button class="fp" data-a="faceKey" aria-label="ສະແກນໜ້າ">${I.fp}</button>` : '<span></span>').join('')}</div></div>`; };
   const unlock = () => { if (!V.locked) return; V.locked = false; draw(); if (V.boot) V.boot(); };
   G.pinKey = async x => { p = x.v === 'bs' ? p.slice(0, -1) : (p + x.v).slice(0, 4); d(); if (p.length === 4) { const ok = (await hashPin(p, S.meta.pin.salt)).h === S.meta.pin.h; p = ''; if (ok) unlock(); else d('PIN ບໍ່ຖືກ'); } };
   G.faceKey = async () => { let ok = false; try { ok = await faceCheck(S.meta.face); } catch (e) { console.error(e); } if (ok) unlock(); else if (V.locked) d('ສະແກນບໍ່ຜ່ານ, ລອງໃໝ່ ຫຼື ໃສ່ PIN'); }; d();

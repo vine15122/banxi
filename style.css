@@ -77,7 +77,7 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--navy);flex:none;m
 #toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 8px);transform:translateX(-50%);z-index:30;width:max-content;max-width:92vw}
 #toast div{background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;display:flex;gap:16px;align-items:center}#toast button{font-weight:700;text-decoration:underline;min-height:44px;min-width:44px}.undo{min-height:44px;min-width:44px;padding:0 6px}
 .lock{min-height:90dvh;display:flex;flex-direction:column;justify-content:center;gap:20px;max-width:300px;margin:auto;text-align:center}
-.lock .keys{grid-template-columns:repeat(3,1fr)}.dots{letter-spacing:12px;font-size:32px;height:48px}
+.lock .keys{grid-template-columns:repeat(3,1fr)}.keys .fp{color:var(--navy)}.fp svg{width:32px;height:32px}.dots{letter-spacing:12px;font-size:32px;height:48px}
 .spin{display:inline-block;width:18px;height:18px;border:2px solid;border-right-color:transparent;border-radius:50%;animation:s .8s linear infinite}@keyframes s{to{rotate:1turn}}
 @media(prefers-reduced-motion:reduce){.spin{animation-duration:3s}}
 
