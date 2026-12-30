@@ -3,11 +3,11 @@ import { S, open, put, putMany, remove, setMeta, get, nameOf, uid, hashPin, expo
 import { CUR, rateText, rateOf, applyRate, parseRate, fxPair, evalExpr, parseNum, fmt, money, editable, today, dmy, addDays, addMonths, monthEnd, dueDay, monthName, dayName, toDate } from './parser.js';
 import { ACTIONS, matchRule, rateOn, fromPaid, fromFull, lotRules, findDup, fxSides, similar } from './rules.js';
 import { KIND, MODE, WAYS, modeOf, rest, settled, status, openList, settle, unsettle, dropCarry, ownerOf, settledIn } from './carry.js';
-import { pick, totals, byCat, lotterySum, curUsed, live, savedAt, fxRows, places, savings, toExcel, toPdf, share } from './report.js';
-import { goalAt, setGoal } from './goals.js';
+import { pick, totals, byCat, lotterySum, curUsed, live, savedAt, fxRows, places, savings, spendable, toExcel, toPdf, share } from './report.js';
+import { goalAt, setGoal, limitAt, setLimit } from './goals.js';
 import { readImage, readPdf, parseSlip, ready } from './slip.js';
 
-const VERSION = '1.9';
+const VERSION = '2.0';
 const $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const I = Object.fromEntries(Object.entries({
@@ -82,23 +82,21 @@ function days(list, max = 1e9, sums = true) {
 /* ---------- ໜ້າຫຼັກ ---------- */
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 function home() {
-  const t0 = today(), ym = t0.slice(0, 7), a = ym + '-01', z = monthEnd(ym), m = totals(a, z), d = totals(t0, t0), b = S.meta.budget;
+  const t0 = today(), ym = t0.slice(0, 7), a = ym + '-01', z = monthEnd(ym), m = totals(a, z), d = totals(t0, t0);
   const other = curUsed().filter(c => c !== 'LAK').map(c => [c, totals(a, z, c)]).filter(([, s]) => s.in || s.out || s.save || s.plus || s.minus || s.fxIn || s.fxOut);
   const lines = [['ອອມ', m.save, '', '−'], ['ຍົກຕໍ່ທີ່ຕັດ', m.plus, 'cin', '+'], ['ຍົກຫັກຕໍ່ທີ່ຕັດ', m.minus, 'cout', '−'], ['ແລກເຂົ້າ', m.fxIn, 'cin', '+'], ['ແລກອອກ', m.fxOut, 'cout', '−']].filter(l => l[1]);
   const due = S.rec.filter(r => r.last !== ym && dueDay(r.day, ym) <= +t0.slice(8)), open = openList(['minus', 'plus']), chk = live().filter(t => t.chk).length;
   const age = S.meta.backup ? Math.floor((Date.now() - S.meta.backup) / 864e5) : null, L = live().filter(t => t.type !== 'skip'), todayTx = L.filter(t => t.date === t0).sort((x, y) => (y.at || 0) - (x.at || 0));
   let bud = '';
-  if (b?.spend) { const left = b.spend - m.out, dl = +z.slice(8) - +t0.slice(8) + 1;
-    bud = `<button class="card bud ${left < 0 ? 'cout' : ''}" data-a="budget"><span class="ln"><span>${left < 0 ? 'ເກີນງົບ' : 'ໃຊ້ໄດ້ອີກ'} <b class="n">${fmt(Math.abs(left))}</b></span><span class="mut sm n">${left < 0 ? Math.round(m.out / b.spend * 100) + '%' : `ມື້ລະ ${fmt(Math.floor(left / dl))}`}</span></span><span class="bar" style="color:var(--${left < 0 ? 'out' : 'navy'})"><i style="width:${Math.min(100, m.out / b.spend * 100)}%"></i></span></button>`; }
-  const goal = goalAt(S.meta.goals, 'LAK', 'm', ym);
-  if (goal) { const sv = m.save + m.saveC, ok = sv >= goal, p = Math.max(0, Math.min(100, sv / goal * 100));
-    bud += `<button class="card bud" data-a="tab" data-v="save"><span class="ln"><span>${ok ? 'ອອມຮອດເປົ້າແລ້ວ' : 'ອອມແລ້ວ'} <b class="n">${fmt(sv)}</b></span><span class="mut sm n">ເປົ້າ ${fmt(goal)}</span></span><span class="bar" style="color:var(--in)"><i style="width:${p}%"></i></span></button>`; }
+  const vc = viewCur(), goal = goalAt(S.meta.goals, vc, 'm', ym);
+  if (goal) { const vt = totals(a, z, vc), sv = vt.save + vt.saveC, ok = sv >= goal, p = Math.max(0, Math.min(100, sv / goal * 100));
+    bud += `<button class="card bud" data-a="tab" data-v="save"><span class="ln"><span>${ok ? 'ອອມຮອດເປົ້າແລ້ວ' : 'ອອມແລ້ວ'} <b class="n">${money(sv, vc)}</b></span><span class="mut sm n">ເປົ້າ ${money(goal, vc)}</span></span><span class="bar" style="color:var(--in)"><i style="width:${p}%"></i></span></button>`; }
   const tile = (k, n, v, dv, c) => `<button class="tile ${c}" data-a="go" data-v="${k}"><span>${n}</span><b class="n">${fmt(v)}</b><small class="n">ມື້ນີ້ ${fmt(dv)}</small></button>`;
   const alerts = [open.length && ['tab', 'carry', 'ຍອດຍົກຍັງບໍ່ໄດ້ຕັດ', open.length === 1 ? money(rest(open[0]), open[0].cur) : open.length + ' ລາຍການ'], chk && ['listOf', 'chk', 'ລາຍການຕ້ອງກວດ', chk],
     L.length > 4 && (age === null || age >= 7) && ['backup', '', age === null ? 'ຍັງບໍ່ເຄີຍ backup' : `ບໍ່ໄດ້ backup ${age} ວັນ`, I.r]].filter(Boolean);
   return `<div class="top"><h1>${monthName(ym)}</h1><button class="ic" data-a="settings" aria-label="ຕັ້ງຄ່າ">${I.gear}</button></div>
   <section class="eq hero"><span class="mut">${m.left < 0 ? 'ຂາດ' : 'ຍັງເຫຼືອ'}</span><div class="big n ${m.left < 0 ? 'cout' : ''}">${fmt(m.left)}</div></section>
-  <div class="stack"><div class="two">${tile('in', 'ຮັບ', m.in, d.in, 'cin')}${tile('out', 'ຈ່າຍ', m.out, d.out, 'cout')}</div>
+  <div class="stack">${curSeg()}${spendCard()}<div class="two">${tile('in', 'ຮັບ', m.in, d.in, 'cin')}${tile('out', 'ຈ່າຍ', m.out, d.out, 'cout')}</div>
   ${lines.length || other.length ? `<dl class="mini">${lines.map(([n, v, c, s]) => `<div><dt>${n}</dt><dd class="n ${c}">${s}${fmt(v)}</dd></div>`).join('')}${other.map(([c, s]) => `<div><dt>${CUR[c]}</dt><dd class="n">${money(s.left, c)}</dd></div>`).join('')}</dl>` : ''}
   ${!standalone() && /iPhone|iPad|Android/.test(navigator.userAgent) ? `<p class="card warn sm">ຕິດຕັ້ງກ່ອນຈົດ: ກົດ${/Android/.test(navigator.userAgent) ? 'ເມນູ ⋮' : 'ປຸ່ມແຊຣ໌'} → "Add to Home Screen". ຂໍ້ມູນທີ່ຈົດໃນ browser ຈະບໍ່ໄປນຳແອັບ.</p>` : ''}
   ${due.map(r => `<div class="card"><div class="ln"><b>${esc(r.name)}</b><b class="n">${money(r.amount, r.cur)}</b></div><div class="two" style="margin-top:8px"><button class="btn sec" data-a="recDo" data-id="${r.id}">ບັນທຶກ</button><button class="btn txt" data-a="recSkip" data-id="${r.id}">ຂ້າມເດືອນນີ້</button></div></div>`).join('')}
@@ -196,10 +194,40 @@ function lotSheet(t) {
   });
 }
 
+/* ---------- ເງິນໃຊ້ໄດ້ຕໍ່ມື້ ---------- */
+function spendCard() {
+  const cur = viewCur(), x = spendable(today(), cur), M = v => money(v, cur);
+  if (x.state === 'unset') return `<button class="card spend" data-a="budget"><span class="mut">ມື້ນີ້ໃຊ້ໄດ້ອີກ</span><b>ຍັງບໍ່ໄດ້ຕັ້ງວົງເງິນ</b><span class="sm mut">ເດືອນນີ້ຍັງບໍ່ມີລາຍຮັບ${cur === 'LAK' ? '' : CUR[cur]}. <u>ຕັ້ງວົງເງິນ</u></span></button>`;
+  if (x.state === 'none') return `<button class="card spend" data-a="budget"><span class="mut">ມື້ນີ້ໃຊ້ໄດ້ອີກ</span><b class="big n">${M(0)}</b><span class="sm cpass">${x.why}</span></button>`;
+  const over = x.more < 0, bad = x.rest < 0;
+  return `<button class="card spend" data-a="budget"><span class="mut">${over ? 'ມື້ນີ້ໃຊ້ເກີນ' : 'ມື້ນີ້ໃຊ້ໄດ້ອີກ'}</span><b class="big n ${over ? 'cout' : ''}">${M(Math.abs(x.more))}</b>
+  ${bad ? `<span class="sm cout">ເດືອນນີ້ໃຊ້ເກີນວົງເງິນ <span class="n">${M(-x.rest)}</span></span>` : over ? `<span class="sm">${x.next === null ? 'ມື້ນີ້ແມ່ນມື້ສຸດທ້າຍຂອງເດືອນ' : `ມື້ອື່ນເຫຼືອມື້ລະ <b class="n">${M(x.next)}</b>`}</span>` : ''}
+  <span class="tri"><span><small>ເຫຼືອທັງເດືອນ</small><b class="n">${M(x.rest)}</b></span><span><small>ສະເລ່ຍຕໍ່ມື້</small><b class="n">${M(x.avg)}</b></span><span><small>ມື້ທີ່ເຫຼືອ</small><b class="n">${x.days}</b></span></span></button>`;
+}
+// ວິທີຄິດເປັນແຖວ ແລະ ຕັ້ງຄ່າ. ແຖວປ່ຽນຕາມຄ່າທີ່ກຳລັງເລືອກ
+function spendSheet() {
+  const ym = today().slice(0, 7), m = { cur: viewCur() };
+  const load = () => { const L = limitAt(S.meta.limits, m.cur, ym); m.mode = L.mode; m.amt = editable(L.amount || S.meta.limits?.[m.cur]?.saved || 0, m.cur); m.only = L.only ? '1' : ''; }; load();
+  const val = () => m.amt.trim() ? parseNum(m.amt, m.cur) : 0;
+  const view = () => {
+    const n = val(); if (m.mode === 'manual' && !(n > 0)) return `<p class="cout">ໃສ່ຈຳນວນເງິນ</p>`;
+    const x = spendable(today(), m.cur, { mode: m.mode, amount: n }), t = x.t, M = v => money(v, m.cur), row = (l, v, g = '', c = '') => `<div><dt>${l}</dt><dd class="n ${c}">${g}${M(v)}</dd></div>`, big = (l, v) => `<div><dt><b>${l}</b></dt><dd class="n"><b>${M(v)}</b></dd></div>`;
+    if (x.state === 'unset') return '<p class="mut">ເດືອນນີ້ຍັງບໍ່ມີລາຍຮັບ, ຍົກຕໍ່ ຫຼື ແລກເຂົ້າ. ເລືອກ "ກຳນົດເອງ" ເພື່ອຕັ້ງວົງເງິນ.</p>';
+    const opt = (l, v, g, c) => v ? row(l, v, g, c) : '';
+    return `<section class="eq"><dl>${x.manual ? row('ຈຳນວນທີ່ຕັ້ງ', n) : row('ລາຍຮັບ', t.in, '+', 'cin') + opt('ຍົກຕໍ່ (ເຂົ້າເງິນໃຊ້ໄດ້)', t.plus, '+', 'cin')}${opt('ຍົກຫັກຕໍ່ (ເປັນລາຍຈ່າຍ)', t.minus, '−', 'cout')}${x.manual ? '' : opt('ແລກເຂົ້າ', t.fxIn, '+', 'cin') + opt('ແລກອອກ', t.fxOut, '−', 'cout') + opt(`ກັນໄວ້ອອມ${x.reserve > t.save ? ` <span class="mut sm">(ເປົ້າ ${M(x.goal)}${x.carried ? ` − ຈາກຍອດຍົກ ${M(x.carried)}` : ''})</span>` : ' <span class="mut sm">(ອອມໄປແລ້ວ)</span>'}`, x.reserve, '−')}${big('ວົງເງິນເດືອນນີ້', x.limit)}${x.state === 'none' ? '' : row(`ສະເລ່ຍຕໍ່ມື້ (÷ ${x.total} ມື້)`, x.avg) + row('ຈ່າຍກ່ອນມື້ນີ້', x.before, '−', 'cout') + big(`ມື້ນີ້ໃຊ້ໄດ້ (÷ ເຫຼືອ ${x.days} ມື້)`, x.today) + row('ຈ່າຍມື້ນີ້', x.spent, '−', 'cout') + big(x.more < 0 ? 'ໃຊ້ເກີນມື້ນີ້' : 'ໃຊ້ໄດ້ອີກ', Math.abs(x.more))}</dl></section>${x.why ? `<p class="cpass">${x.why}.</p>` : ''}`;
+  };
+  const s = sheet('ເງິນໃຊ້ໄດ້', () => `${field('ສະກຸນ', sel('cur', curName, m.cur))}<div id="spv">${view()}</div><h2>ຕັ້ງວົງເງິນ</h2>${seg('md', [['auto', 'ອັດຕະໂນມັດ'], ['manual', 'ກຳນົດເອງ']], m.mode)}${m.mode === 'manual' ? field('ວົງເງິນຕໍ່ເດືອນ', inp('amt', m.amt, 'inputmode="decimal" placeholder="0"')) : '<p class="mut sm">ຄິດຈາກລາຍຮັບເດືອນນີ້ ຫັກເງິນອອມ.</p>'}${seg('sc', [['', 'ທຸກເດືອນຕໍ່ໄປ'], ['1', 'ສະເພາະເດືອນນີ້']], m.only)}<button class="btn" data-a="save">ບັນທຶກ</button>`, {
+    md(d) { m.mode = d.v; s.draw(); }, sc(d) { m.only = d.v; s.draw(); },
+    set(k, v) { m[k] = v; if (k === 'cur') { load(); s.draw(); } else s.box.querySelector('#spv').innerHTML = view(); },
+    async save() { const n = val(); if (m.mode === 'manual' && !(n > 0)) throw Error('ໃສ່ຈຳນວນເງິນກ່ອນ'); await setMeta('limits', setLimit(S.meta.limits, m.cur, ym, m.mode, n, !!m.only)); await setMeta('viewCur', m.cur); s.close(); redraw(); toast('ບັນທຶກແລ້ວ'); }
+  });
+}
+
 /* ---------- ອອມ ---------- */
+const hasLimit = c => S.meta.limits?.[c]?.list?.some(x => x.mode === 'manual');
 const hasGoal = c => ['m', 'y'].some(k => S.meta.goals?.[c]?.[k]?.some(g => g.amount > 0));
-// ສະກຸນທີ່ມີລາຍການ ຫຼື ເປົ້າ; ມີແຕ່ກີບ ບໍ່ສະແດງປຸ່ມ
-const curShown = () => { const u = curUsed(); return Object.keys(CUR).filter(c => u.includes(c) || hasGoal(c)); };
+// ສະກຸນທີ່ມີລາຍການ, ເປົ້າ ຫຼື ວົງເງິນ; ມີແຕ່ກີບ ບໍ່ສະແດງປຸ່ມ
+const curShown = () => { const u = curUsed(); return Object.keys(CUR).filter(c => u.includes(c) || hasGoal(c) || hasLimit(c)); };
 const viewCur = () => curShown().includes(S.meta.viewCur) ? S.meta.viewCur : 'LAK';
 const curSeg = () => { const L = curShown(); return L.length > 1 ? seg('vcur', curName.filter(([c]) => L.includes(c)), viewCur()) : ''; };
 function goalCard(title, { saved, goal }, kind, cur, extra = '') {
@@ -460,8 +488,8 @@ function reviewSheet(items, bad = []) {
 
 /* ---------- ຕັ້ງຄ່າ ---------- */
 function settings() {
-  const li = (a, n, d = '') => `<button class="row" data-a="${a}"><span class="g">${n}</span><span class="mut sm">${d}</span></button>`, b = S.meta.budget;
-  const s = sheet('ຕັ້ງຄ່າ', () => `<div class="list">${li('budget', 'ງົບເດືອນ', b?.spend ? fmt(b.spend) : 'ຍັງບໍ່ຕັ້ງ')}${li('goal', 'ເປົ້າໝາຍອອມ')}${li('recs', 'ລາຍການປະຈຳເດືອນ', S.rec.length || '')}${li('rules', 'ກົດບັນຊີ ແລະ % ຫວຍ', S.rule.length || '')}${li('catsEdit', 'ໝວດ')}${li('accEdit', 'ບັນຊີ')}</div>
+  const li = (a, n, d = '') => `<button class="row" data-a="${a}"><span class="g">${n}</span><span class="mut sm">${d}</span></button>`, lm = limitAt(S.meta.limits, 'LAK', today().slice(0, 7));
+  const s = sheet('ຕັ້ງຄ່າ', () => `<div class="list">${li('budget', 'ເງິນໃຊ້ໄດ້ຕໍ່ມື້', lm.mode === 'manual' ? fmt(lm.amount) : 'ອັດຕະໂນມັດ')}${li('goal', 'ເປົ້າໝາຍອອມ')}${li('recs', 'ລາຍການປະຈຳເດືອນ', S.rec.length || '')}${li('rules', 'ກົດບັນຊີ ແລະ % ຫວຍ', S.rule.length || '')}${li('catsEdit', 'ໝວດ')}${li('accEdit', 'ບັນຊີ')}</div>
   <h2>ຂໍ້ມູນ</h2><div class="list">${li('backup', 'Backup', S.meta.backup ? 'ລ່າສຸດ ' + new Date(S.meta.backup).toLocaleDateString('en-GB') : 'ຍັງບໍ່ເຄີຍ')}${li('slip', 'ອ່ານຂໍ້ຄວາມຈາກທະນາຄານ')}${li('restore', 'ນຳເຂົ້າ / ກູ້ຄືນ backup')}${li('export', 'ສົ່ງອອກ Excel ຫຼື PDF')}</div>
   <h2>ແອັບ</h2><div class="list">${li('pin', 'PIN ເປີດແອັບ', S.meta.pin ? 'ເປີດ' : 'ປິດ')}${li('ocr', 'ໂຫຼດຕົວອ່ານສະລິບໄວ້ໃຊ້ offline', '~10 MB')}${li('wipe', '<span class="cout">ລຶບຂໍ້ມູນທັງໝົດ</span>')}</div><p class="mut sm">ເວີຊັນ ${VERSION} · ຂໍ້ມູນຢູ່ໃນມືຖືເຄື່ອງນີ້ເທົ່ານັ້ນ</p>`);
   s.on.closed = () => {}; return s;
@@ -562,7 +590,7 @@ const G = {
   recDo(d) { const r = get('rec', d.id); entry(null, { type: r.type, amount: r.amount, cur: r.cur, cat: r.cat, acc: r.acc, note: r.name, rec: r.id }); }, async recSkip(d) { await put('rec', { ...get('rec', d.id), last: today().slice(0, 7) }); draw(); },
   goal(d) { goalSheet(d.v); }, async vcur(d) { await setMeta('viewCur', d.v); draw(); }, saveIn() { entry(null, { type: 'save', cur: viewCur() }); }, saveOut() { entry(null, { type: 'save', back: true, cur: viewCur() }); },
   recs: recSheet, catsEdit() { namesSheet('cat', 'ໝວດ', [['out', 'ລາຍຈ່າຍ'], ['in', 'ລາຍຮັບ']]); }, accEdit() { namesSheet('acc', 'ບັນຊີ'); },
-  budget() { const b = S.meta.budget || {}, m = { spend: editable(b.spend) }; const s = sheet('ງົບເດືອນ', () => `${field('ໃຊ້ຈ່າຍບໍ່ເກີນ (ກີບ)', inp('spend', m.spend, 'inputmode="decimal"'))}<button class="btn" data-a="ok">ບັນທຶກ</button>`, { set(k, v) { m[k] = v; }, async ok() { await setMeta('budget', { ...b, spend: parseNum(m.spend) || 0 }); s.close(); redraw(); } }); },
+  budget() { spendSheet(); },
   export() { const [a, z] = V.tab === 'rep' ? range() : [today().slice(0, 7) + '-01', today()], m = { what: 'all', a, z }; const s = sheet('ສົ່ງອອກ', () => `${seg('w', [['all', 'ທັງໝົດ'], ['in', 'ລາຍຮັບ'], ['out', 'ລາຍຈ່າຍ']], m.what)}<div class="two">${field('ຈາກ', inp('a', m.a, 'type="date"'))}${field('ຫາ', inp('z', m.z, 'type="date"'))}</div><button class="btn" data-a="xl">Excel</button><button class="btn sec" data-a="pdf">PDF</button>`, { w(d) { m.what = d.v; s.draw(); }, set(k, v) { m[k] = v; }, xl: async () => saved(await toExcel(m.what, m.a, m.z)), pdf: async () => saved(await toPdf(m.what, m.a, m.z)) }); },
   async backup() { const p = await askText('Backup', 'ຕັ້ງລະຫັດໃຫ້ໄຟລ໌ backup', { type: 'password', yes: 'ສ້າງ backup', hint: 'ຈື່ລະຫັດໄວ້: ຖ້າລືມ ຈະເປີດໄຟລ໌ນີ້ບໍ່ໄດ້. ເກັບໄຟລ໌ໄວ້ iCloud ຫຼື Google Drive.' }); if (p === null) return; if (p.length < 4) throw Error('ລະຫັດຕ້ອງມີຢ່າງໜ້ອຍ 4 ຕົວ'); const f = new Blob([await exportBackup(p)], { type: 'application/json' });
     const s = sheet('Backup ພ້ອມແລ້ວ', () => '<p>ກົດເພື່ອເລືອກບ່ອນເກັບໄຟລ໌.</p><button class="btn" data-a="ok">ບັນທຶກໄຟລ໌</button>', { async ok() { if (await share(f, `banxi-backup-${today()}.json`) === true) { await setMeta('backup', Date.now()); s.close(); redraw(); } } }); },

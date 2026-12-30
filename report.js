@@ -1,8 +1,8 @@
 // report.js — ຄິດຍອດ, Excel, PDF
 import { S, nameOf } from './db.js';
 import { settledIn, KIND, MODE, modeOf, rest, settled, status } from './carry.js';
-import { money, dmy, CUR, rateText, addMonths, monthEnd } from './parser.js';
-import { goalAt, needMonthly } from './goals.js';
+import { money, dmy, CUR, rateText, addDays, addMonths, monthEnd } from './parser.js';
+import { goalAt, needMonthly, limitAt, perDay } from './goals.js';
 const r2 = n => Math.round(n * 100) / 100, add = l => r2(l.reduce((a, x) => a + x.amount, 0));
 
 const net = l => r2(l.reduce((a, t) => a + (t.back ? -t.amount : t.amount), 0));
@@ -35,6 +35,17 @@ export function savings(cur, day) {
   const hist = [...Array(12)].map((_, i) => { const k = addMonths(ym, -i); return { ym: k, saved: sum(k + '-01', monthEnd(k)), goal: goalAt(G, cur, 'm', k) }; });
   const year = { saved: sum(y + '-01-01', y + '-12-31'), goal: goalAt(G, cur, 'y', y) };
   return { month: hist[0], year, need: needMonthly(year.goal, sum(y + '-01-01', addMonths(ym, -1) + '-31'), +ym.slice(5), cur), hist };
+}
+// ເງິນໃຊ້ໄດ້ຂອງສະກຸນໜຶ່ງ ໃນເດືອນຂອງ day. set = ລອງຕັ້ງຄ່າກ່ອນບັນທຶກ
+export function spendable(day, cur, set) {
+  const ym = day.slice(0, 7), a = ym + '-01', z = monthEnd(ym), t = totals(a, z, cur), L = set || limitAt(S.meta.limits, cur, ym), goal = goalAt(S.meta.goals, cur, 'm', ym);
+  const carried = add(pick('save', a, z, { cur }).filter(x => x.carry && !x.back));   // ສະເພາະທີ່ເອົາເຂົ້າ: ສະສາງດ້ວຍເງິນອອມ ບໍ່ເຮັດໃຫ້ວົງເງິນຫຼຸດ
+  const reserve = r2(Math.max(Math.max(goal - carried, 0), t.save)), manual = L.mode === 'manual';
+  const limit = r2(manual ? L.amount - t.minus : t.in + t.plus - t.minus + t.fxIn - t.fxOut - reserve);
+  const before = day > a ? add(pick('out', a, addDays(day, -1), { cur })) : 0, spent = add(pick('out', day, day, { cur }));
+  const state = manual ? (limit > 0 ? 'ok' : 'none') : !(t.in || t.plus || t.fxIn) ? 'unset' : limit > 0 ? 'ok' : 'none';
+  const why = state !== 'none' ? '' : manual ? 'ຍອດຍົກຫັກຕໍ່ ຫຼາຍກວ່າຈຳນວນທີ່ຕັ້ງ' : r2(limit + reserve) <= 0 ? 'ຍົກຫັກຕໍ່ ແລະ ແລກອອກ ຫຼາຍກວ່າລາຍຮັບ' : reserve > t.save ? 'ລາຍຮັບຍັງບໍ່ພໍເປົ້າອອມ' : 'ອອມໄປໝົດລາຍຮັບແລ້ວ';
+  return { ...perDay({ limit: Math.max(0, limit), before, spent, days: +z.slice(8), day: +day.slice(8), cur }), limit, before, spent, total: +z.slice(8), state, why, manual, amount: L.amount, only: !!L.only, goal, carried, reserve, t };
 }
 export function byCat(list) {
   const m = {}; list.forEach(t => { m[t.cat] = r2((m[t.cat] || 0) + t.amount); });

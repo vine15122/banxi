@@ -1,5 +1,5 @@
 // db.js — ເກັບຂໍ້ມູນໃນເຄື່ອງດ້ວຍ IndexedDB. ທຸກຢ່າງຢູ່ໃນ S (memory) ແລະ ຂຽນລົງ DB ພ້ອມກັນ
-import { fromBudget } from './goals.js';
+import { fromBudget, limitFromBudget } from './goals.js';
 export const STORES = ['tx', 'acc', 'cat', 'rule', 'carry', 'rec', 'meta'];
 export const S = { tx: [], acc: [], cat: [], rule: [], carry: [], rec: [], meta: {} };
 // ຊື່ສະເພາະ: ທຸກເວັບໃນ <ຊື່>.github.io ໃຊ້ບ່ອນເກັບຂໍ້ມູນຮ່ວມກັນ, ຊື່ທົ່ວໄປຈຶ່ງອາດຕຳກັບແອັບອື່ນ
@@ -36,7 +36,7 @@ export async function open() {
   navigator.storage?.persist?.().catch(() => {});
 }
 // ຂໍ້ມູນຈາກເວີຊັນ ຫຼື backup ເກົ່າ: ເພີ່ມສິ່ງທີ່ຂາດ, ບໍ່ລຶບຂອງເກົ່າ
-async function upgrade() { const g = !S.meta.goals && fromBudget(S.meta.budget); if (g) await setMeta('goals', g); }
+async function upgrade() { const g = !S.meta.goals && fromBudget(S.meta.budget); if (g) await setMeta('goals', g); const l = !S.meta.limits && limitFromBudget(S.meta.budget); if (l) await setMeta('limits', l); }
 // ເວີຊັນ 1.0 ເກັບໄວ້ໃນ DB ຊື່ 'banxi': ສຳເນົາມາເທື່ອດຽວ, ບໍ່ແຕະຕ້ອງຂອງເກົ່າ
 async function fromV1() {
   if (!(await indexedDB.databases?.())?.some(x => x.name === 'banxi')) return;
