@@ -1,13 +1,13 @@
 // app.js — ໜ້າຈໍ ແລະ ການໃຊ້ງານ
 import { S, open, put, putMany, remove, setMeta, get, nameOf, uid, hashPin, exportBackup, readBackup, restore, wipe } from './db.js';
 import { CUR, rateText, rateOf, applyRate, parseRate, fxPair, evalExpr, parseNum, fmt, money, editable, today, dmy, addDays, addMonths, monthEnd, dueDay, monthName, dayName, toDate } from './parser.js';
-import { ACTIONS, matchRule, rateOn, fromPaid, fromFull, lotRules, findDup, fxSides, similar } from './rules.js';
+import { ACTIONS, matchRule, rateOn, fromPaid, fromFull, lotRules, findDup, cutDup, fxSides, similar } from './rules.js';
 import { KIND, MODE, WAYS, modeOf, rest, settled, status, openList, settle, unsettle, dropCarry, ownerOf, settledIn } from './carry.js';
 import { pick, totals, byCat, lotterySum, curUsed, live, savedAt, fxRows, places, savings, spendable, toExcel, toPdf, share } from './report.js';
 import { goalAt, setGoal, limitAt, setLimit } from './goals.js';
-import { readImage, readPdf, parseSlip, ready } from './slip.js';
+import { readImage, readPdf, parseSlip, markFees, ready } from './slip.js';
 
-const VERSION = '2.0';
+const VERSION = '2.1';
 const $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const I = Object.fromEntries(Object.entries({
@@ -395,12 +395,13 @@ function prep(it) {
   else if (it.dir === 'in' && /ຫວຍ|ເລກ|huay|lott/i.test(it.memo || '')) { it.act = 'customer'; it.why = 'ຢືນຢັນ'; }
   else if (it.dir === 'out' && it.name) { it.act = 'out'; it.cat = guessCat(it.note); }
   if (it.act === 'in' && it.cat === 'none') it.cat = 'inone';
+  if (it.cut) { it.warn ||= it.miss ? 'ຖືກຂອບຮູບຕັດ, ບໍ່ເຫັນວັນທີ' : 'ຖືກຂອບຮູບຕັດ, ອ່ານໄດ້ບໍ່ຄົບ'; if (it.miss) it.act = 'skip'; }   // ບໍ່ຮູ້ວັນທີ → ບໍ່ບັນທຶກ ນອກຈາກຜູ້ໃຊ້ເລືອກ
   if (it.act === 'lottery') setLot(it);
   return it;
 }
 function markDups(items) {
   const used = new Set();
-  items.forEach(it => { const d = findDup(it, allKnown(), used); it.dup = d?.kind; it.dupT = d?.t;
+  items.forEach(it => { const c = cutDup(it, [...items, ...allKnown()]); if (c) { it.dup = 'same'; it.dupT = null; return; } const d = findDup(it, allKnown(), used); it.dup = d?.kind; it.dupT = d?.t;
     if (d?.kind === 'maybe' && d.t.type === 'fx') { const t = d.t, inn = it.dir === 'in'; used.add(t.id); it.merge = true; it.act = 'fx'; it.why = ''; it.acc = inn ? t.toAcc : t.acc; it.fx = { rate: rateStr(t), x: t.rate || rateOf(t.cur, t.amount, t.toCur, t.toAmount), ...(inn ? { str: editable(t.amount, t.cur), cur: t.cur, acc: t.acc } : { str: editable(t.toAmount, t.toCur), cur: t.toCur, acc: t.toAcc }) }; if (t.note) it.note = t.note; }
     else if (d?.kind === 'maybe') { used.add(d.t.id); it.merge = true; if (it.act !== 'lottery') { if (!it.act || (it.act === d.t.type && it.cat === 'none')) { it.act = d.t.type; it.cat = d.t.cat; } if (!it.name && d.t.note) it.note = d.t.note; } }
     if (d?.kind === 'same' && it.kind === 'bill' && d.t.lot?.est) { it.dup = 'upd'; } });
@@ -411,9 +412,9 @@ function slipSheet() {
   const go = async (jobs) => {
     const items = [], bad = []; let n = 0;
     for (const j of jobs) { busy = `ກຳລັງອ່ານ ${++n} / ${jobs.length}${self.Tesseract ? '' : ' (ເທື່ອທຳອິດໂຫຼດຕົວອ່ານປະມານ 10 MB)'}`; s.draw();
-      try { const L = parseSlip(await j.read()); if (!L.length) bad.push(j.name); const src = j.blob?.type.startsWith('image/') ? URL.createObjectURL(j.blob) : ''; L.forEach(it => items.push(prep({ ...it, src }))); } catch (e) { console.error(e); bad.push(`${j.name}: ${e.message}`); } }
+      try { const L = parseSlip(await j.read()); if (!L.length) bad.push(j.name); const src = j.blob?.type.startsWith('image/') ? URL.createObjectURL(j.blob) : ''; L.forEach(it => items.push({ ...it, src, img: n })); } catch (e) { console.error(e); bad.push(`${j.name}: ${e.message}`); } }
     busy = ''; if (!items.length) { if (jobs[0].blob) s.close(); else s.draw(); throw Error(bad.length ? (bad[0].includes(':') ? bad[0].split(': ').pop() : 'ບໍ່ພົບຈຳນວນເງິນໃນຮູບນີ້. ລອງຮູບທີ່ຊັດກວ່າ ຫຼື ຈົດດ້ວຍມື') : 'ບໍ່ມີໄຟລ໌'); }
-    s.close(); reviewSheet(items, bad);
+    s.close(); reviewSheet(markFees(items).map(prep), bad);
   };
   const files = list => go([...list].map(f => ({ name: f.name || 'ຮູບ', blob: f, read: () => f.type === 'application/pdf' ? readPdf(f) : readImage(f) })));
   const s = sheet('ອ່ານສະລິບ', () => busy ? `<p class="busy"><span class="spin"></span>${busy}</p>` : `${field('ວາງຂໍ້ຄວາມຈາກທະນາຄານ', '<textarea id="paste"></textarea>')}<button class="btn" data-a="paste">ອ່ານຂໍ້ຄວາມ</button><p class="mut sm">ສຳລັບຮູບ ຫຼື PDF: ກົດປຸ່ມ ສະລິບ ທາງລຸ່ມຂອງໜ້າຫຼັກ. ຮູບບໍ່ອອກຈາກມືຖື ແລະ ບໍ່ຖືກເກັບໄວ້.</p>`,
@@ -463,7 +464,7 @@ function reviewSheet(items, bad = []) {
       s.draw();
     },
     async save() {
-      let L = items.filter(i => i.dup !== 'same' && i.act);
+      let L = items.filter(i => i.dup !== 'same' && i.act && !(i.cut && i.miss && i.act === 'skip'));
       for (const it of L) { if (!(it.raw > 0)) throw Error(`ໃສ່ຈຳນວນຂອງ "${it.note || dmy(it.date)}" ກ່ອນ`); if (it.act === 'lottery' && !(it.lot?.full > it.raw)) throw Error('ຍອດເຕັມຂອງບິນຫວຍຕ້ອງຫຼາຍກວ່າຈ່າຍຕົວຈິງ'); if (it.act === 'margin' && !(it.margin > 0)) throw Error('ໃສ່ສ່ວນຕ່າງທີ່ໄດ້ກ່ອນ'); if (it.act === 'fx') { const x = fxSides(it); if (!(x.amount > 0 && x.toAmount > 0) || x.cur === x.toCur) throw Error('ແລກເງິນ: ໃສ່ເລດ ຫຼື ຈຳນວນຂອງອີກຝັ່ງກ່ອນ'); } if (it.act === 'carry' && !it.carry) throw Error('ເລືອກຍອດຍົກທີ່ຈະຕັດກ່ອນ'); if (it.act === 'carry' && it.raw > rest(get('carry', it.carry))) throw Error('ຈຳນວນໃນສະລິບຫຼາຍກວ່າຍອດທີ່ຍັງຄ້າງ'); }
       // ສະລິບສອງຝັ່ງຂອງການແລກດຽວກັນ → ເກັບອັນດຽວ
       L = L.filter((it, i) => it.act !== 'fx' || !L.slice(0, i).some(o => o.act === 'fx' && (o.dir === 'in') !== (it.dir === 'in') && o.date === it.date && ['cur', 'amount', 'toCur', 'toAmount'].every(k => fxSides(o)[k] === fxSides(it)[k])));

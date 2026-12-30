@@ -67,6 +67,14 @@ function fxDup(it, t) {
   if (t.dir && t.dir === it.dir) { if ((t.ref && t.ref === it.ref) || (t.time && it.time && Math.abs(sec(t.time) - sec(it.time)) < 2)) return 'same'; if (t.time && it.time) return ''; }
   return 'maybe';
 }
+// ເລກອ້າງອີງດຽວກັນ ເຖິງ OCR ສັບສົນ 0/O, 1/I/|, 5/S, 8/B
+const rk = s => String(s || '').toUpperCase().replace(/[OQ]/g, '0').replace(/[IL|]/g, '1').replace(/S/g, '5').replace(/B/g, '8');
+const sameRef = (a, b) => [a, b].every(x => /^[A-Z0-9|-]{9,}(-fee)?$/.test(x || '')) && rk(a) === rk(b);
+// ລາຍການທີ່ຖືກຂອບຮູບຕັດ: ຫາອັນເຕັມໃນຮູບອື່ນ ຫຼື ທີ່ບັນທຶກແລ້ວ
+export function cutDup(it, list) {
+  return !it.cut ? null : list.find(t => t !== it && !t.del && !t.cut && (t.time || t.src === 'slip') && (!t.img || t.img !== it.img) && t.cur === it.cur && (t.raw ?? t.amount) === it.raw && (!t.dir || t.dir === it.dir)
+    && (it.date && !it.miss ? t.date === it.date : !!t.img && t.app === it.app) && (!it.time || t.time === it.time) && (!it.name || !(t.name || t.note) || similar(it.name, t.name || t.note) >= .5)) || null;
+}
 // ຫາລາຍການຊ້ຳ: 'same' = ອັນດຽວກັນແນ່, 'maybe' = ອາດຊ້ຳ
 export function findDup(it, list = S.tx, used = new Set()) {
   let maybe = null;
@@ -75,10 +83,10 @@ export function findDup(it, list = S.tx, used = new Set()) {
     if (t.type === 'fx') { const k = fxDup(it, t); if (k === 'same') return { kind: k, t }; if (k && !used.has(t.id)) maybe ||= { kind: k, t }; continue; }
     if (t.cur !== it.cur) continue;
     const raw = t.raw ?? t.amount;
-    if (t.date === it.date && raw === it.raw) {
+    if (t.date === it.date && raw === it.raw && !(t.dir && it.dir && t.dir !== it.dir)) {   // ໂອນລະຫວ່າງບັນຊີຕົນເອງ: ອອກ ແລະ ເຂົ້າ ບໍ່ແມ່ນອັນດຽວກັນ
       if (t.lot && it.lot && (!t.lot.draw || !it.lot.draw || t.lot.draw === it.lot.draw) && (!t.time || !it.time || Math.abs(sec(t.time) - sec(it.time)) < 600)) return { kind: 'same', t };
       if (t.time && it.time && Math.abs(sec(t.time) - sec(it.time)) < 2) return { kind: 'same', t };
-      if (t.ref && t.ref === it.ref) return { kind: 'same', t };
+      if (sameRef(t.ref, it.ref)) return { kind: 'same', t };
       if (!t.time && !t.lot && !it.lot && !used.has(t.id) && t.type === it.dir) maybe ||= { kind: 'maybe', t };
     }
     if (it.lot && t.cat === 'lottery' && !t.lot && t.date === it.date && Math.abs(t.amount - (it.lot.full - it.lot.paid)) <= t.amount * .06 && !used.has(t.id)) maybe = { kind: 'maybe', t };

@@ -41,7 +41,10 @@ export async function readImage(blob) {
     const first = await read(false), count = t => clean(t).split('\n').filter(l => SIGNED.test(l)).length;
     if (!count(first)) return first;
     const again = await read(true);
-    return count(again) >= count(first) ? again : first;
+    if (count(again) < count(first)) return first;
+    // ວົງກົມສະກຸນ (LAK/THB) ຂອງໜ້າ "ການເຄື່ອນໄຫວ" ຖືກລຶບໃນຮອບສອງ → ເອົາຈາກຮອບທຳອິດ
+    const c = !/LAK|THB|USD/.test(again) && first.match(/^\W*(LA|TH|US)\w?\b\W+\d{3}-\d/im);
+    return (c ? `CUR: ${{ LA: 'LAK', TH: 'THB', US: 'USD' }[c[1].toUpperCase()]}\n` : '') + again;
   } finally { URL.revokeObjectURL(url); }
 }
 export async function readPdf(blob) {
@@ -72,7 +75,7 @@ const SIGNED = /([+-])\s?(\d{1,3}(?:,\d{3})+(?:\.\d\d)?|\d{1,3}\.\d\d|\d{1,3}(?=
 
 export function parseSlip(text) {
   const t = clean(text), lines = t.split('\n').map(s => s.trim()).filter(Boolean);
-  return bill(t, lines) || list(lines) || single(t, lines) || [];
+  return history(t, lines) || bill(t, lines) || list(lines) || single(t, lines) || [];
 }
 // ໃບບິນຫວຍ: ລວມ − ສ່ວນຫຼຸດ − ຄູປອງ = ຈ່າຍຈິງ
 function bill(t, lines) {
@@ -88,32 +91,67 @@ function bill(t, lines) {
   else { const full = Math.max(0, ...n), paid = n.at(-1) || 0; it.lot = { full, disc: Math.max(0, full - paid), coupon: 0, paid, draw, est: false }; it.raw = paid; it.warn = 'ຕົວເລກໃນບິນບວກລົບບໍ່ຕົງ, ກວດກ່ອນບັນທຶກ'; }
   return [it];
 }
-// ໜ້າ "ຂໍ້ຄວາມ" BCEL: ຫຼາຍລາຍການໃນຮູບດຽວ
+// ໜ້າ "ການເຄື່ອນໄຫວບັນຊີ" JDB: ຊື່ລາຍການ / ວັນທີ ເວລາ / ຈຳນວນ. ເງິນເຂົ້າບໍ່ມີເຄື່ອງໝາຍ +
+const WHOLE = /^([+-]?)\s?(\d{1,3}(?:,\d{3})*\.\d\d)\D{0,3}$/, STAMP = /^\W{0,3}\d{2}\/\d{2}\/20\d{2}\s+\d{2}:\d{2}:\d{2}\W{0,3}$/;
+const JT = [[/SALARY/, 'ເງິນເດືອນ'], [/FEE.*ATM/, 'ຄ່າທຳນຽມ ATM'], [/FEE/, 'ຄ່າທຳນຽມໂອນ'], [/WITHDRAW/, 'ຖອນເງິນ ATM'], [/INCENTIVE/, 'ເງິນຄືນ QR'], [/INCOMING QR/, 'ໄດ້ຮັບເງິນ QR'], [/(OUTGOING|MOBILE) QR/, 'ຈ່າຍ QR'], [/LFX/, 'ໂອນ LFX']];
+function history(t, lines) {
+  if (!lines.some((l, i) => STAMP.test(l) && WHOLE.test(lines[i + 1] || ''))) return null;
+  const cur = (t.match(/\d\.\d\d\s*(LAK|THB|USD)\b/) || [])[1], out = [];
+  lines.forEach((l, i) => {
+    const m = l.match(WHOLE); if (!m) return;
+    const st = STAMP.test(lines[i - 1] || '') ? lines[i - 1] : '', up = st ? lines[i - 2] || '' : '', title = /[A-Z]{3}/.test(up) && !/\d\.\d\d/.test(up) ? up : '', T1 = title.toUpperCase().replace(/_/g, ' ');
+    const it = { kind: 'list', app: 'jdb', date: isoOf(st.match(D)), time: (st.match(T) || [''])[0], cur: cur || 'LAK', dir: m[1] === '-' ? 'out' : 'in', raw: whole(amt(m[2]), cur || 'LAK'), title, name: '', note: (JT.find(([r]) => r.test(T1)) || [, title])[1] };
+    if (!it.date || !title) it.cut = true;
+    if (/\bFEE\b/.test(T1) && it.dir === 'out') it.fee = true;
+    // ຊື່ລາຍການຂັດກັບເຄື່ອງໝາຍ = OCR ອາດເຮັດ − ຕົກ
+    if (it.dir === 'in' ? /OUTGOING|WITHDRAW|\bFEE\b|(MOBILE) QR/.test(T1) : /INCOMING|SALARY|INCENTIVE/.test(T1)) { it.dir = ''; it.warn = 'ອ່ານບໍ່ແນ່ວ່າເງິນເຂົ້າ ຫຼື ອອກ, ເລືອກເອງ'; }
+    if (!cur) it.warn ||= NOCUR;
+    if (st && !it.date) it.warn ||= 'ອ່ານວັນທີບໍ່ອອກ';
+    out.push(it);
+  });
+  return out;
+}
+const NOCUR = 'ບໍ່ເຫັນສະກຸນເງິນ, ໃຊ້ກີບໄວ້ກ່ອນ', whole = (v, cur) => cur === 'LAK' ? Math.floor(v) : v;   // ທະນາຄານຕັດເສດກີບອອກໃນໜ້າຂໍ້ຄວາມ
+const BT = [[/ຄ່າທຳນຽມ/, 'ຄ່າທຳນຽມໂອນ'], [/ຄ່າບໍລິການ/, 'ຄ່າບໍລິການບັດ'], [/ຍົກເລີກ/, 'ຍົກເລີກຖອນເງິນ ATM'], [/ເອທີເ|ຈາກຕູ້/, 'ຖອນເງິນ ATM'], [/ໂທລະສັບ/, 'ຈ່າຍຄ່າໂທລະສັບ'], [/ຊຳລະເງິນ/, 'ຊຳລະເງິນ'], [/ໄດ້ຮັບເງິນໂອນ/, 'ໄດ້ຮັບເງິນໂອນ'], [/ໄດ້ຮັບເງິນ/, 'ໄດ້ຮັບເງິນ'], [/ໂອນເງິນ/, 'ໂອນເງິນ'], [/OnePa/, 'OnePay']];
+const REF = /^(?=.*[A-Z])[A-Z0-9|]{11,18}$/;                 // "payment for", "QR", "charge" ບໍ່ແມ່ນເລກອ້າງອີງ
+const label = (l, re) => { const m = l.match(re); return m ? l.slice(m.index + m[0].length).replace(/^\s*:?\s*/, '') : null; };
+// BCEL ໜ້າ "ຂໍ້ຄວາມ" (ວັນທີເປັນຫົວກຸ່ມ, ມີ LAK) ແລະ ໜ້າ "ການເຄື່ອນໄຫວ" (ວັນທີ ເວລາ ຢູ່ທ້າຍ, ບໍ່ມີ LAK)
 function list(lines) {
   if (!lines.some(l => SIGNED.test(l))) return null;
-  const out = []; let date = '', cur = null;
+  const page = (lines.join('\n').match(/^CUR: (\w{3})$/m) || [])[1], out = []; let date = '', cur = null, prev = '', odd = false;
   for (const l of lines) {
-    const only = l.match(/^\W*(\d{2}\/\d{2}\/20\d{2})\W*$/), s = l.match(SIGNED);
-    if (only) { date = isoOf(only[0].match(D)); cur = null; continue; }
-    if (s) { cur = { kind: 'list', date, time: '', cur: s[3] || 'LAK', dir: s[1] === '+' ? 'in' : 'out', raw: amt(s[2]), title: (l.slice(0, s.index).match(/ຊຳລະເງິນ|ໄດ້ຮັບເງິນໂອນ|ໂອນເງິນ|OnePay/) || [l.slice(0, s.index).replace(/^\W{0,3}\S{1,2}\s+/, '').trim()])[0], name: '', note: '' }; out.push(cur); continue; }
+    const d = l.match(D), tm = l.match(T), s = l.match(SIGNED);
+    if (d && !tm && !s && !/ລາຍລະອຽດ/.test(l) && !/:\s*\S/.test(l) && l.replace(D, '').trim().length <= 16) { date = isoOf(d); cur = null; prev = ''; odd = false; continue; }
+    if (s) { const h = l.slice(0, s.index), c = s[3] || page; cur = { kind: 'list', date, time: '', cur: c || 'LAK', dir: s[1] === '+' ? 'in' : 'out', raw: whole(amt(s[2]), c || 'LAK'), title: (BT.find(([r]) => r.test(h)) || [, /[ກ-ໝ]{3}/.test(h) ? h.replace(/^\W{0,3}\S{1,2}\s+/, '').trim() : ''])[1], name: '', note: '', cut: true, ...(!c && { warn: NOCUR }) }; out.push(cur); continue; }
     if (!cur) continue;
-    const v = l.slice(l.indexOf(':') + 1).trim();
-    const tm = l.match(/^\D{0,3}((?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d)\D{0,3}$/);
-    if (tm) { cur.time = tm[1]; cur = null; }
-    else if (/\d{4,}-\d{5}\b/.test(l) && !/^Account/i.test(l) && !/x{3}/i.test(l)) cur.draw = l.match(/\d{4,}-(\d{5})\b/)[1];
-    else if (/ອີງຮ້ານ/.test(l)) cur.ref ||= v;
-    else if (/^ຮ້ານ\s*:/.test(l)) cur.name = v;
-    else if (/ຈາກບັນຊີ|ຫາບັນຊີ|ໄປບັນຊີ/.test(l)) { const m = v.match(/^(.*?)\s*-\s*([\dx.\-…]+)$/i); cur.name = (m ? m[1] : v).replace(/\s+(MRS?|MS)\.?$/i, ''); cur.acct = m?.[2].replace(/[.…]+$/, ''); }
-    else if (/^ລາຍລະອຽດ/.test(l)) { if (v.length > 2) cur.memo = v; }
-    else if (/^ທະນາຄານ/.test(l)) cur.bank = v;
-    else if (/:\s*(BH[A-Z0-9|]{8,14})/.test(l)) cur.ref ||= l.match(/:\s*(BH[A-Z0-9|]{8,14})/)[1];
+    if (tm && l.replace(D, '').replace(T, '').trim().length <= 5) {
+      cur.time = tm[0]; delete cur.cut;
+      if (d) cur.date = isoOf(d); else { odd ||= !!prev && cur.time > prev; prev = cur.time; if (odd) cur.warn ||= 'ວັນທີອາດບໍ່ຖືກ, ກວດກ່ອນ'; }   // ລາຍການລຽງຈາກໃໝ່ໄປເກົ່າ: ເວລາເພີ່ມຂຶ້ນ = ຫົວວັນທີອ່ານຕົກ
+      cur = null; continue;
+    }
+    let v;
+    if (/\d{4,}-\d{5}\b/.test(l) && !/^Account/i.test(l) && !/x{3}/i.test(l)) cur.draw = l.match(/\d{4,}-(\d{5})\b/)[1];
+    else if ((v = label(l, /ອີງຮ້ານ(ຄ້າ)?/)) !== null) { if (REF.test(v)) cur.ref ||= v; }
+    else if ((v = label(l, /^ຮ້ານ(?=\s*:|\s)/)) !== null) cur.name ||= v;
+    else if ((v = label(l, /ຈາກບັນຊີ|ຫາບັນຊີ|ໄປບັນຊີ/)) !== null) { const m = v.match(/^(.*?)(?:^|\s*-\s*)(\d[\dx]*(?:-.*|x[\dx]*))$/i); cur.name = (m ? m[1] : v).replace(/\s+(MRS?|MS)\.?$/i, ''); const a = m?.[2].replace(/[\s.…]+$/, ''); if (a && /^[\dx-]+$/i.test(a)) cur.acct = a; }
+    else if ((v = label(l, /^ລາຍລະອຽດ/)) !== null) { if (v.length > 2) cur.memo = v; }
+    else if ((v = label(l, /^ທະນາຄານ/)) !== null) cur.bank = v === 'DB' ? 'JDB' : v;
+    else if (/ໂທລະສັບ/.test(cur.title) && (v = l.match(/\b(20\d{8}|30\d{7})\b/))) cur.memo = v[1];
+    else if (/^:\s*[A-Z]{3}/.test(l)) cur.memo = l.slice(1).trim();
+    else if ((v = l.match(/^LMPS[A-Z ]+/))) cur.memo = v[0].trim();
+    else if ((v = l.match(/(?:ອ້າງອິງ|:)\s*([A-Z0-9|]+)$/)) && REF.test(v[1])) cur.ref ||= v[1];
   }
   for (const it of out) {
+    if (/^ຄ່າ(ທຳນຽມ|ບໍລິການ)/.test(it.title) && it.dir === 'out') { it.fee = true; it.name = ''; }   // ແຖວ "ຮ້ານ" ຂອງຄ່າທຳນຽມແມ່ນວັນທີ, ບໍ່ແມ່ນຊື່
+    if (it.title === 'ຈ່າຍຄ່າໂທລະສັບ') it.name = it.title;
     it.note = it.name || (it.bank ? `${it.title || 'ຊຳລະເງິນ'} (${it.bank})` : it.title) || '';
-    if (it.memo) it.note += ` · ${it.memo}`;
-    const big = out.find(o => o !== it && o.ref && o.ref === it.ref && o.time === it.time && o.raw > it.raw * 5);
-    if (big) { it.fee = true; it.note = 'ຄ່າທຳນຽມໂອນ'; it.ref += '-fee'; }
+    if (it.memo) it.note += `${it.note ? ' · ' : ''}${it.memo}`;
   }
+  return markFees(out);
+}
+// ຄ່າທຳນຽມ: ເລກອ້າງອີງ ແລະ ເວລາດຽວກັນກັບລາຍການໃຫຍ່. ເອີ້ນຊ້ຳໄດ້ ເມື່ອຄູ່ຢູ່ຄົນລະຮູບ
+export function markFees(out) {
+  for (const it of out) if (!it.fee && it.ref && it.time && it.dir === 'out' && out.some(o => o !== it && o.ref === it.ref && o.time === it.time && o.dir === 'out' && o.raw >= it.raw * 5)) { it.fee = true; it.note = 'ຄ່າທຳນຽມໂອນ'; it.ref += '-fee'; }
   return out;
 }
 // ສະລິບໃບດຽວ: BCEL OnePay, JDB LMPS, ຫຼື ທົ່ວໄປ
