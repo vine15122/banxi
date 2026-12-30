@@ -1,9 +1,10 @@
 // rules.js — ກົດຕາມບັນຊີ, % ບໍລິສັດຫວຍ, ການກັນນັບຊ້ຳ
 import { S } from './db.js';
+import { parseNum, parseRate, fxPair } from './parser.js';
 
 export const ACTIONS = {
   out: 'ລາຍຈ່າຍ', in: 'ລາຍຮັບ', lottery: 'ຂາຍຫວຍ', customer: 'ລູກຄ້າຈ່າຍຄ່າຫວຍ', prize: 'ເງິນລາງວັນລູກຄ້າ',
-  margin: 'ສ່ວນຕ່າງ', carry: 'ຕັດຍອດຍົກ', save: 'ອອມ', skip: 'ບໍ່ບັນທຶກ'
+  margin: 'ສ່ວນຕ່າງ', carry: 'ຕັດຍອດຍົກ', save: 'ອອມ', fx: 'ແລກເງິນ', skip: 'ບໍ່ບັນທຶກ'
 };
 export const norm = s => String(s || '').normalize('NFC').toLowerCase()
   .replace(/ໍາ/g, 'ຳ').replace(/ໍ([່-໋])າ/g, '$1ຳ').replace(/([່-໋])ໍາ/g, '$1ຳ').replace(/ຫນ/g, 'ໜ').replace(/ຫມ/g, 'ໝ').replace(/[\s.,()'"\-_/|:]/g, '');
@@ -54,11 +55,25 @@ function split(full, rate, useCoupon, paid) {
 export const lotRules = () => S.rule.filter(r => r.action === 'lottery');
 
 const sec = t => { const [h, m, s] = (t || '').split(':').map(Number); return h * 3600 + m * 60 + (s || 0); };
+// ສະລິບ 1 ໃບ + ອີກຝັ່ງທີ່ຜູ້ໃຊ້ໃສ່ (it.fx) → ສອງຝັ່ງຂອງການແລກເງິນ. ເງິນເຂົ້າ = ຝັ່ງທີ່ໄດ້
+export function fxSides(it) {
+  const o = { cur: it.fx.cur, amount: parseNum(it.fx.str, it.fx.cur) || 0, acc: it.fx.acc }, [a, b] = it.dir === 'in' ? [o, { cur: it.cur, amount: it.raw, acc: it.acc }] : [{ cur: it.cur, amount: it.raw, acc: it.acc }, o];
+  const rate = a.cur !== b.cur && (it.fx.x || parseRate(it.fx.rate || '', fxPair(a.cur, b.cur)[1]));
+  return { cur: a.cur, amount: a.amount, acc: a.acc, toCur: b.cur, toAmount: b.amount, toAcc: b.acc, ...(rate > 0 && { rate }) };
+}
+// ສະລິບຂອງການແລກທີ່ຈົດແລ້ວ: ທຽບກັບຝັ່ງດຽວກັນ (ອອກ = ໃຫ້, ເຂົ້າ = ໄດ້)
+function fxDup(it, t) {
+  const inn = it.dir === 'in'; if (t.date !== it.date || (inn ? t.toCur : t.cur) !== it.cur || (inn ? t.toAmount : t.amount) !== it.raw) return '';
+  if (t.dir && t.dir === it.dir) { if ((t.ref && t.ref === it.ref) || (t.time && it.time && Math.abs(sec(t.time) - sec(it.time)) < 2)) return 'same'; if (t.time && it.time) return ''; }
+  return 'maybe';
+}
 // ຫາລາຍການຊ້ຳ: 'same' = ອັນດຽວກັນແນ່, 'maybe' = ອາດຊ້ຳ
 export function findDup(it, list = S.tx, used = new Set()) {
   let maybe = null;
   for (const t of list) {
-    if (t.del || t === it || (it.id && t.id === it.id) || t.cur !== it.cur) continue;
+    if (t.del || t === it || (it.id && t.id === it.id)) continue;
+    if (t.type === 'fx') { const k = fxDup(it, t); if (k === 'same') return { kind: k, t }; if (k && !used.has(t.id)) maybe ||= { kind: k, t }; continue; }
+    if (t.cur !== it.cur) continue;
     const raw = t.raw ?? t.amount;
     if (t.date === it.date && raw === it.raw) {
       if (t.lot && it.lot && (!t.lot.draw || !it.lot.draw || t.lot.draw === it.lot.draw) && (!t.time || !it.time || Math.abs(sec(t.time) - sec(it.time)) < 600)) return { kind: 'same', t };

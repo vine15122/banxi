@@ -1,12 +1,12 @@
 // app.js — ໜ້າຈໍ ແລະ ການໃຊ້ງານ
 import { S, open, put, putMany, remove, setMeta, get, nameOf, uid, hashPin, exportBackup, readBackup, restore, wipe } from './db.js';
-import { CUR, evalExpr, parseNum, fmt, money, editable, today, dmy, addDays, addMonths, monthEnd, dueDay, monthName, dayName, toDate } from './parser.js';
-import { ACTIONS, matchRule, rateOn, fromPaid, fromFull, lotRules, findDup, similar } from './rules.js';
+import { CUR, rateText, rateOf, applyRate, parseRate, fxPair, evalExpr, parseNum, fmt, money, editable, today, dmy, addDays, addMonths, monthEnd, dueDay, monthName, dayName, toDate } from './parser.js';
+import { ACTIONS, matchRule, rateOn, fromPaid, fromFull, lotRules, findDup, fxSides, similar } from './rules.js';
 import { KIND, MODE, WAYS, modeOf, rest, settled, status, openList, settle, unsettle, dropCarry, ownerOf, settledIn } from './carry.js';
-import { pick, totals, byCat, lotterySum, curUsed, live, savedAt, toExcel, toPdf, share } from './report.js';
+import { pick, totals, byCat, lotterySum, curUsed, live, savedAt, fxRows, toExcel, toPdf, share } from './report.js';
 import { readImage, readPdf, parseSlip, ready } from './slip.js';
 
-const VERSION = '1.6';
+const VERSION = '1.8';
 const $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const I = Object.fromEntries(Object.entries({
@@ -63,9 +63,10 @@ const curName = [['LAK', '₭ ກີບ'], ['THB', '฿ ບາດ'], ['USD', '$ 
 
 /* ---------- ແຖວລາຍການ ---------- */
 const sign = t => t.type === 'in' ? ['+', 'cin'] : t.type === 'out' ? ['−', 'cout'] : t.type === 'pass' ? [t.dir === 'out' ? '−' : '+', 'cpass'] : ['', ''];
+const fxTo = t => `+${money(t.toAmount, t.toCur)}`, titleOf = t => t.note || (t.type === 'fx' ? 'ແລກເງິນ' : nameOf('cat', t.cat));
 function rowTx(t, date) {
-  const [s, c] = sign(t), cat = t.type === 'save' ? `${t.back ? 'ຖອນຈາກ' : 'ອອມໃສ່'} ${nameOf('acc', t.to)}` : t.type === 'pass' ? (t.kind === 'prize' ? 'ເງິນລາງວັນ' : 'ລູກຄ້າຈ່າຍຄ່າຫວຍ') : t.type === 'skip' ? 'ບໍ່ບັນທຶກ' : nameOf('cat', t.cat);
-  return `<button class="row" data-a="tx" data-id="${t.id}"><span class="g"><b class="t">${esc(t.note || cat)}</b><span class="t sm mut">${t.chk ? '<span class="tag w">ກວດ</span> ' : ''}${t.lot?.est ? '<span class="tag w">ປະເມີນ</span> ' : ''}${esc(cat)} · ${date === true ? dmy(t.date).slice(0, 5) : t.carry ? 'ຈາກຍອດຍົກ' : esc(nameOf('acc', t.acc))}${t.time ? ' · ' + t.time.slice(0, 5) : ''}</span></span><b class="n ${c}">${s}${money(t.amount, t.cur)}</b></button>`;
+  const [s, c] = sign(t), cat = t.type === 'save' ? `${t.back ? 'ຖອນຈາກ' : 'ອອມໃສ່'} ${nameOf('acc', t.to)}` : t.type === 'pass' ? (t.kind === 'prize' ? 'ເງິນລາງວັນ' : 'ລູກຄ້າຈ່າຍຄ່າຫວຍ') : t.type === 'skip' ? 'ບໍ່ບັນທຶກ' : t.type === 'fx' ? 'ແລກເງິນ' : nameOf('cat', t.cat);
+  return `<button class="row" data-a="tx" data-id="${t.id}"><span class="g"><b class="t">${esc(t.note || cat)}</b><span class="t sm mut">${t.chk ? '<span class="tag w">ກວດ</span> ' : ''}${t.lot?.est ? '<span class="tag w">ປະເມີນ</span> ' : ''}${t.type === 'fx' ? '<span class="tag">ແລກເງິນ</span> ' : esc(cat) + ' · '}${date === true ? dmy(t.date).slice(0, 5) : t.carry ? 'ຈາກຍອດຍົກ' : esc(nameOf('acc', t.acc)) + (t.type === 'fx' ? ' → ' + esc(nameOf('acc', t.toAcc)) : '')}${t.time ? ' · ' + t.time.slice(0, 5) : ''}</span></span>${t.type === 'fx' ? `<b class="n r">−${money(t.amount, t.cur)}<br>${fxTo(t)}</b>` : `<b class="n ${c}">${s}${money(t.amount, t.cur)}</b>`}</button>`;
 }
 function days(list, max = 1e9, sums = true) {
   let h = '', d = '', n = 0;
@@ -81,8 +82,8 @@ function days(list, max = 1e9, sums = true) {
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 function home() {
   const t0 = today(), ym = t0.slice(0, 7), a = ym + '-01', z = monthEnd(ym), m = totals(a, z), d = totals(t0, t0), b = S.meta.budget;
-  const other = curUsed().filter(c => c !== 'LAK').map(c => [c, totals(a, z, c)]).filter(([, s]) => s.in || s.out || s.save || s.plus || s.minus);
-  const lines = [['ອອມ', m.save, '', '−'], ['ຍົກຕໍ່ທີ່ຕັດ', m.plus, 'cin', '+'], ['ຍົກຫັກຕໍ່ທີ່ຕັດ', m.minus, 'cout', '−']].filter(l => l[1]);
+  const other = curUsed().filter(c => c !== 'LAK').map(c => [c, totals(a, z, c)]).filter(([, s]) => s.in || s.out || s.save || s.plus || s.minus || s.fxIn || s.fxOut);
+  const lines = [['ອອມ', m.save, '', '−'], ['ຍົກຕໍ່ທີ່ຕັດ', m.plus, 'cin', '+'], ['ຍົກຫັກຕໍ່ທີ່ຕັດ', m.minus, 'cout', '−'], ['ແລກເຂົ້າ', m.fxIn, 'cin', '+'], ['ແລກອອກ', m.fxOut, 'cout', '−']].filter(l => l[1]);
   const due = S.rec.filter(r => r.last !== ym && dueDay(r.day, ym) <= +t0.slice(8)), open = openList(['minus', 'plus']), chk = live().filter(t => t.chk).length;
   const age = S.meta.backup ? Math.floor((Date.now() - S.meta.backup) / 864e5) : null, L = live().filter(t => t.type !== 'skip'), todayTx = L.filter(t => t.date === t0).sort((x, y) => (y.at || 0) - (x.at || 0));
   let bud = '';
@@ -131,24 +132,26 @@ function filter() {
 }
 function side(a, z) {
   const f = V.f, cur = f.cur || 'LAK', base = pick(V.k, a, z, { cur, acc: f.acc, q: f.q }), list = f.cat ? base.filter(t => t.cat === f.cat) : base, sum = list.reduce((s, t) => s + t.amount, 0), c = V.k === 'in' ? 'cin' : 'cout';
+  const fx = f.cat || f.q ? [] : fxRows(V.k, a, z, { cur, acc: f.acc }), fxS = fx.reduce((n, t) => n + t.amount, 0);   // ແລກເງິນ: ແຍກກ່ອນ ແລ້ວຈຶ່ງລວມ
   const end = z > today() ? today() : z, nd = Math.max(1, Math.round((toDate(end) - toDate(a)) / 864e5) + 1), by = {}; list.forEach(t => { by[t.date] = (by[t.date] || 0) + t.amount; });
   const top = Object.entries(by).sort((x, y) => y[1] - x[1])[0], cs = byCat(base), car = f.acc || f.cat || f.q ? [] : settledIn(V.k === 'in' ? 'plus' : 'minus', a, z, cur), nm = V.k === 'in' ? 'ຮັບ' : 'ຈ່າຍ', k0 = 'ລາຍ' + nm, cs0 = car.reduce((n, s) => n + s.amount, 0), max = V.all ? 1e9 : 80;
   return `<div class="stack">
-  <section class="eq" style="padding-bottom:0"><span class="mut">${nm}ທັງໝົດ${f.cat ? ' · ' + esc(nameOf('cat', f.cat)) : ''}</span><div class="big n ${c}">${money(sum, cur)}</div>${list.length ? `<span class="mut sm">${list.length} ລາຍການ · ສະເລ່ຍມື້ລະ <span class="n">${money(cur === 'LAK' ? Math.round(sum / nd) : sum / nd, cur)}</span>${top && V.mode !== 'day' ? ` · ຫຼາຍສຸດ ${dmy(top[0]).slice(0, 5)} (<span class="n">${money(top[1], cur)}</span>)` : ''}</span>` : ''}${car.length ? `<dl>${[[k0, sum], ['ຍອດຍົກທີ່ນຳເຂົ້າ', cs0], ['ລວມ', sum + cs0]].map(([n, v]) => `<div><dt>${n}</dt><dd class="n">${money(v, cur)}</dd></div>`).join('')}</dl>` : ''}</section>
+  <section class="eq" style="padding-bottom:0"><span class="mut">${nm}ທັງໝົດ${f.cat ? ' · ' + esc(nameOf('cat', f.cat)) : ''}</span><div class="big n ${c}">${money(sum, cur)}</div>${list.length ? `<span class="mut sm">${list.length} ລາຍການ · ສະເລ່ຍມື້ລະ <span class="n">${money(cur === 'LAK' ? Math.round(sum / nd) : sum / nd, cur)}</span>${top && V.mode !== 'day' ? ` · ຫຼາຍສຸດ ${dmy(top[0]).slice(0, 5)} (<span class="n">${money(top[1], cur)}</span>)` : ''}</span>` : ''}${car.length || fx.length ? `<dl>${[[k0, sum], ...(car.length ? [['ຍອດຍົກທີ່ນຳເຂົ້າ', cs0]] : []), ...(fx.length ? [['ແລກເງິນ', fxS]] : []), ['ລວມ', sum + cs0 + fxS]].map(([n, v]) => `<div><dt>${n}</dt><dd class="n">${money(v, cur)}</dd></div>`).join('')}</dl>` : ''}</section>
   ${cs.length ? `<div class="card ${c}" style="padding:4px 16px">${cs.map(x => `<button class="cat" data-a="cat" data-v="${x.cat}" aria-pressed="${f.cat === x.cat}"><span style="color:var(--ink)"><span>${esc(nameOf('cat', x.cat) || 'ບໍ່ລະບຸ')}</span><span class="n">${money(x.amount, cur)} <span class="mut sm">${Math.round(x.pct)}%</span></span></span><div class="bar" style="margin-top:4px;opacity:${f.cat && f.cat !== x.cat ? .35 : 1}"><i style="width:${x.pct}%"></i></div></button>`).join('')}</div>` : ''}
   ${car.length ? `<div><h2>ຍອດຍົກທີ່ນຳເຂົ້າ</h2><div class="list">${car.map(s => `<button class="row" data-a="carry" data-id="${s.carry.id}"><span class="g"><b class="t">${esc(s.carry.name)}</b><span class="sm mut">${dmy(s.date)}</span></span><b class="n">${money(s.amount, cur)}</b></button>`).join('')}</div></div>` : ''}
+  ${fx.length ? `<div><h2>ແລກເງິນ</h2><div class="list">${fx.map(t => { const x = get('tx', t.id); return `<button class="row" data-a="tx" data-id="${t.id}"><span class="g"><b class="t">${esc(titleOf(t))}</b><span class="t sm mut"><span class="tag">ແລກເງິນ</span> ${dmy(t.date).slice(0, 5)} · ${esc(nameOf('acc', t.acc))} · ${rateText(x.cur, x.amount, x.toCur, x.toAmount, x.rate)}</span></span><b class="n ${c}">${V.k === 'in' ? '+' : '−'}${money(t.amount, cur)}</b></button>`; }).join('')}</div></div>` : ''}
   <div>${days(list, max) || `<p class="mut">ບໍ່ມີລາຍການໃນຊ່ວງນີ້.</p>`}${list.length > max ? `<button class="btn txt" data-a="more">ເບິ່ງທັງໝົດ ${list.length} ລາຍການ</button>` : ''}</div></div>`;
 }
 function summary(a, z) {
   const ym = z.slice(0, 7), ms = [...Array(6)].map((_, i) => addMonths(ym > today().slice(0, 7) ? today().slice(0, 7) : ym, i - 5)), data = ms.map(m => totals(m + '-01', monthEnd(m))), top = Math.max(1, ...data.flatMap(d => [d.in, d.out]));
-  const block = curUsed().map(c => { const s = totals(a, z, c); if (c !== 'LAK' && !(s.in || s.out || s.save || s.saveC || s.plus || s.minus)) return '';
-    return `<section class="eq"><span class="mut">${CUR[c]} · ${s.left < 0 ? 'ຂາດ' : 'ຍັງເຫຼືອ'}</span><div class="big n ${s.left < 0 ? 'cout' : ''}">${money(s.left, c)}</div><dl>${[['ລາຍຮັບ', s.in, 'cin', '+'], ['ລາຍຈ່າຍ', s.out, 'cout', '−'], ['ອອມ', s.save, '', '−'], ['ຍົກຕໍ່ທີ່ຕັດ', s.plus, 'cin', '+'], ['ຍົກຫັກຕໍ່ທີ່ຕັດ', s.minus, 'cout', '−']].map(([n, v, k, g]) => `<div><dt>${n}</dt><dd class="n ${k}">${v ? g : ''}${money(v, c)}</dd></div>`).join('')}</dl>${s.saveC ? `<p class="sm mut" style="margin:8px 0 0">ອອມຈາກຍອດຍົກ <span class="n">${money(s.saveC, c)}</span> (ບໍ່ກະທົບຍອດເຫຼືອ)</p>` : ''}</section>`; }).join('');
+  const block = curUsed().map(c => { const s = totals(a, z, c); if (c !== 'LAK' && !(s.in || s.out || s.save || s.saveC || s.plus || s.minus || s.fxIn || s.fxOut)) return '';
+    return `<section class="eq"><span class="mut">${CUR[c]} · ${s.left < 0 ? 'ຂາດ' : 'ຍັງເຫຼືອ'}</span><div class="big n ${s.left < 0 ? 'cout' : ''}">${money(s.left, c)}</div><dl>${[['ລາຍຮັບ', s.in, 'cin', '+'], ['ລາຍຈ່າຍ', s.out, 'cout', '−'], ['ອອມ', s.save, '', '−'], ['ຍົກຕໍ່ທີ່ຕັດ', s.plus, 'cin', '+'], ['ຍົກຫັກຕໍ່ທີ່ຕັດ', s.minus, 'cout', '−'], ...(s.fxIn || s.fxOut ? [['ແລກເຂົ້າ', s.fxIn, 'cin', '+'], ['ແລກອອກ', s.fxOut, 'cout', '−']] : [])].map(([n, v, k, g]) => `<div><dt>${n}</dt><dd class="n ${k}">${v ? g : ''}${money(v, c)}</dd></div>`).join('')}</dl>${s.saveC ? `<p class="sm mut" style="margin:8px 0 0">ອອມຈາກຍອດຍົກ <span class="n">${money(s.saveC, c)}</span> (ບໍ່ກະທົບຍອດເຫຼືອ)</p>` : ''}</section>`; }).join('');
   const sv = S.acc.filter(x => x.save).flatMap(x => Object.keys(CUR).map(c => [x.name, c, savedAt(x.id, c)])).filter(x => x[2]);
   const n = k => (k === 'del' ? S.tx.filter(t => t.del) : live().filter(t => k === 'chk' ? t.chk : t.type === k)).length;
   return `${block}<h2>6 ເດືອນ (ກີບ)</h2><div class="card"><div class="chart" role="img" aria-label="ທຽບລາຍຮັບ ແລະ ລາຍຈ່າຍ 6 ເດືອນ">${ms.map((m, i) => `<div><p><i style="background:var(--in);height:${data[i].in / top * 100}%"></i><i style="background:var(--out);height:${data[i].out / top * 100}%"></i></p>${+m.slice(5)}</div>`).join('')}</div>
   <p class="sm" style="margin:8px 0 0"><span class="cin">■</span> ຮັບ &nbsp; <span class="cout">■</span> ຈ່າຍ</p></div>
   ${sv.length ? `<h2>ເງິນອອມສະສົມ</h2><div class="list">${sv.map(([x, c, v]) => `<div class="row"><span class="g">${esc(x)}</span><b class="n">${money(v, c)}</b></div>`).join('')}</div>` : ''}
-  <h2>ລາຍການອື່ນ</h2><div class="list">${[['save', 'ອອມ'], ['pass', 'ເງິນຜ່ານ (ຄ່າຫວຍລູກຄ້າ)'], ['skip', 'ບໍ່ໄດ້ບັນທຶກ'], ['chk', 'ຕ້ອງກວດ'], ['del', 'ຖັງຂີ້ເຫຍື້ອ']].map(([k, t]) => `<button class="row" data-a="listOf" data-v="${k}"><span class="g">${t}</span><span class="mut">${n(k)}</span></button>`).join('')}</div>`;
+  <h2>ລາຍການອື່ນ</h2><div class="list">${[['save', 'ອອມ'], ['fx', 'ແລກເງິນ'], ['pass', 'ເງິນຜ່ານ (ຄ່າຫວຍລູກຄ້າ)'], ['skip', 'ບໍ່ໄດ້ບັນທຶກ'], ['chk', 'ຕ້ອງກວດ'], ['del', 'ຖັງຂີ້ເຫຍື້ອ']].map(([k, t]) => `<button class="row" data-a="listOf" data-v="${k}"><span class="g">${t}</span><span class="mut">${n(k)}</span></button>`).join('')}</div>`;
 }
 
 /* ---------- ຫວຍ ---------- */
@@ -194,7 +197,7 @@ function lotSheet(t) {
 /* ---------- ຍອດຍົກ ---------- */
 const rowCarry = c => `<button class="row" data-a="carry" data-id="${c.id}"><span class="g"><b class="t">${esc(c.name)}</b><span class="t sm mut">${KIND[c.kind]} · ${status(c)}${settled(c) && rest(c) ? ` ${money(settled(c), c.cur)}` : ''}</span></span><b class="n ${c.kind === 'minus' ? 'cout' : c.kind === 'plus' ? 'cin' : 'cpass'}">${money(rest(c) || c.amount, c.cur)}</b></button>`;
 function carryView() {
-  const ym = addMonths(today().slice(0, 7), -1), sug = curUsed().map(c => [c, totals(ym + '-01', monthEnd(ym), c).left]).filter(([c, v]) => v && live().some(t => t.date.startsWith(ym) && t.cur === c) && !S.carry.some(x => x.from === ym && x.cur === c));
+  const ym = addMonths(today().slice(0, 7), -1), sug = curUsed().map(c => [c, totals(ym + '-01', monthEnd(ym), c).left]).filter(([c, v]) => v && live().some(t => t.date.startsWith(ym) && (t.cur === c || t.toCur === c)) && !S.carry.some(x => x.from === ym && x.cur === c));
   const grp = k => { const L = openList([k]); return `<h2>${k === 'minus' ? 'ຍົກຫັກຕໍ່ (ລາຍຈ່າຍ)' : 'ຍົກຕໍ່ (ລາຍຮັບ)'}</h2>${L.length ? `<div class="list">${L.map(rowCarry).join('')}</div>` : '<p class="mut">ບໍ່ມີຍອດຄ້າງ.</p>'}`; }, old = S.carry.filter(c => c.kind !== 'cust' && rest(c) <= 0).sort((a, b) => b.date.localeCompare(a.date));
   return `<div class="top"><h1>ຍອດຍົກ</h1></div><div class="stack">${sug.map(([c, v]) => `<div class="card"><p style="margin:0 0 10px">${monthName(ym)} ${v < 0 ? 'ຂາດ' : 'ເຫຼືອ'} <b class="n">${money(Math.abs(v), c)}</b> ຍັງບໍ່ໄດ້ຍົກ</p><button class="btn sec" data-a="newCarry" data-v="${v < 0 ? 'minus' : 'plus'}" data-amt="${Math.abs(v)}" data-cur="${c}" data-from="${ym}">ສ້າງຍອດຍົກ</button></div>`).join('')}
   <div class="two"><button class="btn out" data-a="newCarry" data-v="minus">+ ຍົກຫັກຕໍ່</button><button class="btn in" data-a="newCarry" data-v="plus">+ ຍົກຕໍ່</button></div></div>${grp('minus')}${grp('plus')}${old.length ? `<h2>ຕັດໝົດແລ້ວ</h2><div class="list">${old.map(rowCarry).join('')}</div>` : ''}`;
@@ -254,7 +257,7 @@ function entry(t, init = {}) {
   const chip = (a, k, n, on) => `<button class="chip" data-a="${a}" data-v="${k}" aria-pressed="${!!on}">${esc(n)}</button>`, yest = addDays(today(), -1), quick = t || init.amount ? [] : frequent(m.type);
   const s = sheet(t ? 'ແກ້ໄຂ' : 'ຈົດໃໝ່', () => { const r = res(), can = !t && r.ok && r.parts.length > 1 && r.parts.every(p => p > 0) && ['in', 'out'].includes(m.type);
     if (m.split) r.parts.forEach((p, i) => { parts[i] ||= { cat: m.cat, note: '' }; });
-    return `<div class="ehd">${m.type === 'pass' ? seg('pk', [['cust', 'ລູກຄ້າຈ່າຍ'], ['prize', 'ເງິນລາງວັນ']], m.kind) : seg('type', [['out', 'ຈ່າຍ'], ['in', 'ຮັບ'], ['save', 'ອອມ']], m.type)}<button class="ic" data-a="close" aria-label="ປິດ">${I.x}</button></div>
+    return `<div class="ehd">${m.type === 'pass' ? seg('pk', [['cust', 'ລູກຄ້າຈ່າຍ'], ['prize', 'ເງິນລາງວັນ']], m.kind) : seg('type', [['out', 'ຈ່າຍ'], ['in', 'ຮັບ'], ['save', 'ອອມ'], ...(t || init.rec ? [] : [['fx', 'ແລກເງິນ']])], m.type)}<button class="ic" data-a="close" aria-label="ປິດ">${I.x}</button></div>
     <div class="mid">${t?.chk ? `<p class="card warn sm">ຕ້ອງກວດ: ${esc(t.chk)}</p>` : ''}
     <input class="amt" data-m="str" inputmode="decimal" enterkeyhint="next" autocomplete="off" value="${esc(m.str)}" placeholder="0" aria-label="ຈຳນວນ"><div class="r sm" id="pv">${prev()}</div>
     ${quick.length ? `<div class="chips scroll" id="qk"${m.str ? ' hidden' : ''}>${quick.map((q, i) => `<button class="chip q" data-a="quick" data-v="${i}">${esc(q.note || nameOf('cat', q.cat))} <b class="n">${money(q.amount, q.cur)}</b></button>`).join('')}</div>` : ''}
@@ -268,7 +271,7 @@ function entry(t, init = {}) {
     op(d) { const e = s.box.querySelector('.amt'); let v = e.value, p = document.activeElement === e ? e.selectionStart : v.length; const left = v.slice(0, p);
       if (d.v === '000') { if (/\d$/.test(left)) { v = left + d.v + v.slice(p); p += 3; } } else if (/[+-]$/.test(left)) v = left.slice(0, -1) + d.v + v.slice(p); else if (left) { v = left + d.v + v.slice(p); p++; }
       e.value = m.str = v; e.focus({ preventScroll: true }); e.setSelectionRange(p, p); upd(); },
-    type(d) { m.type = d.v; m.cat = d.v === 'in' ? 'inone' : 'none'; m.split = false; parts.length = 0; s.draw(); }, pk(d) { m.kind = d.v; s.draw(); }, dir(d) { m.dir = d.v; s.draw(); }, cat(d) { m.cat = d.v; s.box.querySelectorAll('[data-a=cat]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === d.v)); },
+    type(d) { if (d.v === 'fx') { const { str, cur, acc, date, note } = m; s.close(); return fxSheet(null, { str, acc, date, note, ...(str && { cur }) }); } m.type = d.v; m.cat = d.v === 'in' ? 'inone' : 'none'; m.split = false; parts.length = 0; s.draw(); }, pk(d) { m.kind = d.v; s.draw(); }, dir(d) { m.dir = d.v; s.draw(); }, cat(d) { m.cat = d.v; s.box.querySelectorAll('[data-a=cat]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === d.v)); },
     set(k, v, el) { if (k === 'str') { m.str = v; upd(); } else if (k[1] === '.') parts[el.dataset.i][k.slice(2)] = v; else { m[k] = v; if (['split', 'cur', 'date'].includes(k)) s.draw(); } },
     async save() {
       const r = res(); if (!r.ok) throw Error('ໃສ່ຈຳນວນເງິນກ່ອນ'); if (!m.date) throw Error('ເລືອກວັນທີກ່ອນ');
@@ -281,6 +284,37 @@ function entry(t, init = {}) {
     }, async del() { await trash(t); s.close(); }
   });
   if (!t && !init.amount) s.box.querySelector('.amt').focus({ preventScroll: true });   // ເປີດ keyboard ທັນທີ
+}
+
+// ແລກເງິນ: tx ອັນດຽວ, ສອງຝັ່ງ (g = ໃຫ້, r = ໄດ້, x = ເລດເຕັມກ່ອນປັດ). ໃສ່ຈຳນວນ ແລະ ເລດ → ຄິດຍອດທີ່ໄດ້ໃຫ້; ແກ້ຍອດທີ່ໄດ້ → ຄິດເລດຄືນ
+const rateStr = t => fmt(t.rate || rateOf(t.cur, t.amount, t.toCur, t.toAmount), 'USD');
+const rateLab = (a, b) => { const [x, y] = fxPair(a, b), S1 = { LAK: '₭', THB: '฿', USD: '$' }; return `ເລດ (1 ${S1[x]} = ? ${S1[y]})`; };
+function fxSheet(t, init = {}) {
+  const L = live().filter(x => x.type === 'fx').sort((a, b) => (b.at || 0) - (a.at || 0)), la = S.meta.lastAcc || 'bcel', gc = init.cur || L[0]?.cur || 'LAK', same = L[0]?.cur === gc ? L[0] : null;
+  const m = t ? { g: { str: editable(t.amount, t.cur), cur: t.cur, acc: t.acc }, r: { str: editable(t.toAmount, t.toCur), cur: t.toCur, acc: t.toAcc }, rate: rateStr(t), x: t.rate || rateOf(t.cur, t.amount, t.toCur, t.toAmount), date: t.date, note: t.note || '' }
+    : { g: { str: init.str || '', cur: gc, acc: init.acc || same?.acc || la }, r: { str: '', cur: same?.toCur || (gc === 'LAK' ? 'THB' : 'LAK'), acc: same?.toAcc || la }, rate: '', date: init.date || today(), note: init.note || '' };
+  const val = x => { const r = evalExpr(x.str, x.cur); return r.ok ? r.total : 0; }, rt = () => m.x || parseRate(m.rate, fxPair(m.g.cur, m.r.cur)[1]) || 0, box = k => s.box.querySelector(`[data-m="${k}"]`);
+  const M = (n, c) => money(n, c) + (c === 'LAK' ? ' ₭' : '');
+  const view = () => { const a = val(m.g), b = val(m.r); return a && b ? `<span class="n">${M(a, m.g.cur)}</span> → <b class="n">${M(b, m.r.cur)}</b><br><span class="sm mut n">${rateText(m.g.cur, a, m.r.cur, b, rt())}</span>` : '<span class="sm mut">ໃສ່ຈຳນວນ ແລະ ເລດ, ຍອດທີ່ໄດ້ຄິດໃຫ້ເອງ</span>'; };
+  const calc = () => { const v = applyRate(m.g.cur, val(m.g), m.r.cur, rt()); if (v) m.r.str = editable(v, m.r.cur); };
+  const lastRate = () => { const x = L.find(x => fxPair(x.cur, x.toCur).join() === fxPair(m.g.cur, m.r.cur).join()); return x ? 'ເທື່ອກ່ອນ ' + rateStr(x) : ''; };
+  const part = (k, lab) => `<div class="card stack">${field(lab, inp(k + '.str', m[k].str, 'inputmode="decimal" placeholder="0" autocomplete="off"'))}<div class="two">${field('ສະກຸນ', sel(k + '.cur', curName, m[k].cur))}${field('ບັນຊີ / ເງິນສົດ', sel(k + '.acc', accs(), m[k].acc))}</div></div>`;
+  const s = sheet(t ? 'ແກ້ໄຂແລກເງິນ' : 'ແລກເງິນ', () => `${part('g', 'ໃຫ້')}<div class="two" style="align-items:end">${field(rateLab(m.g.cur, m.r.cur), inp('rate', m.rate, `inputmode="decimal" placeholder="${lastRate()}" autocomplete="off"`))}<button class="btn sec" data-a="swap">⇅ ສະລັບ</button></div>${part('r', 'ໄດ້')}<div class="r" id="fxv">${view()}</div><div class="two">${field('ວັນທີ', inp('date', m.date, 'type="date"'))}${field('ລາຍລະອຽດ', inp('note', m.note, 'placeholder="ບໍ່ບັງຄັບ"'))}</div><button class="btn" data-a="save">ບັນທຶກ</button>${t ? '<button class="btn bad" data-a="del">ລຶບ</button>' : ''}`, {
+    set(k, v) {
+      const [p, f] = k.split('.');
+      if (f === 'cur') { const o = m[p === 'g' ? 'r' : 'g'], was = m[p].cur, pair = fxPair(m.g.cur, m.r.cur).join(); m[p].cur = v; if (o.cur === v) o.cur = was; if (fxPair(m.g.cur, m.r.cur).join() !== pair) { m.rate = m.r.str = ''; m.x = 0; } else calc(); s.draw(); return; }
+      if (f) m[p][f] = v; else m[k] = v;
+      if (k === 'rate') m.x = 0;
+      if (k === 'g.str' || k === 'rate') { calc(); box('r.str').value = m.r.str; } else if (k === 'r.str') { const x = rateOf(m.g.cur, val(m.g), m.r.cur, val(m.r)); if (x) { m.x = x; m.rate = fmt(x, 'USD'); box('rate').value = m.rate; } }
+      s.box.querySelector('#fxv').innerHTML = view();
+    },
+    swap() { [m.g, m.r] = [m.r, m.g]; s.draw(); },
+    async save() {
+      const a = val(m.g), b = val(m.r); if (!(a > 0) || !(b > 0)) throw Error('ໃສ່ຈຳນວນ ແລະ ເລດກ່ອນ'); if (m.g.cur === m.r.cur) throw Error('ສອງສະກຸນຕ້ອງຕ່າງກັນ'); if (!m.date) throw Error('ເລືອກວັນທີກ່ອນ');
+      await put('tx', { ...(t || { id: uid(), at: Date.now(), time: '' }), type: 'fx', cur: m.g.cur, amount: a, acc: m.g.acc, toCur: m.r.cur, toAmount: b, toAcc: m.r.acc, rate: rt(), date: m.date, note: m.note.trim() }); s.close(); toast('ບັນທຶກແລ້ວ');
+    }, async del() { await trash(t); s.close(); }
+  });
+  if (!t) box('g.str').focus({ preventScroll: true });
 }
 
 /* ---------- ສະລິບ ---------- */
@@ -303,7 +337,8 @@ function prep(it) {
 function markDups(items) {
   const used = new Set();
   items.forEach(it => { const d = findDup(it, allKnown(), used); it.dup = d?.kind; it.dupT = d?.t;
-    if (d?.kind === 'maybe') { used.add(d.t.id); it.merge = true; if (it.act !== 'lottery') { if (!it.act || (it.act === d.t.type && it.cat === 'none')) { it.act = d.t.type; it.cat = d.t.cat; } if (!it.name && d.t.note) it.note = d.t.note; } }
+    if (d?.kind === 'maybe' && d.t.type === 'fx') { const t = d.t, inn = it.dir === 'in'; used.add(t.id); it.merge = true; it.act = 'fx'; it.why = ''; it.acc = inn ? t.toAcc : t.acc; it.fx = { rate: rateStr(t), x: t.rate || rateOf(t.cur, t.amount, t.toCur, t.toAmount), ...(inn ? { str: editable(t.amount, t.cur), cur: t.cur, acc: t.acc } : { str: editable(t.toAmount, t.toCur), cur: t.toCur, acc: t.toAcc }) }; if (t.note) it.note = t.note; }
+    else if (d?.kind === 'maybe') { used.add(d.t.id); it.merge = true; if (it.act !== 'lottery') { if (!it.act || (it.act === d.t.type && it.cat === 'none')) { it.act = d.t.type; it.cat = d.t.cat; } if (!it.name && d.t.note) it.note = d.t.note; } }
     if (d?.kind === 'same' && it.kind === 'bill' && d.t.lot?.est) { it.dup = 'upd'; } });
   items.forEach((it, i) => { if (it.dup === 'same' || it.dup === 'upd') return; const o = items.find((x, j) => x !== it && x.dup !== 'same' && x.raw === it.raw && x.date === it.date && x.cur === it.cur && (x.kind === 'bill' ? it.kind !== 'bill' && findDup(it, [x]) : j < i && findDup(it, [{ ...x, amount: x.raw }])?.kind === 'same')); if (o) { it.dup = 'same'; it.dupT = null; } });
 }
@@ -324,25 +359,28 @@ function slipSheet() {
 function reviewSheet(items, bad = []) {
   markDups(items); let openK = items.length === 1 && items[0].act !== 'skip' && items[0].act ? items[0].key : '';
   const carr = () => openList(['minus', 'plus']), find = k => items.find(i => i.key === k);
+  // ເລດ + ຍອດໃນສະລິບ → ຍອດອີກຝັ່ງ; ແກ້ຍອດອີກຝັ່ງ → ຄິດເລດຄືນ
+  const fxCalc = it => { const v = applyRate(it.cur, it.raw, it.fx.cur, it.fx.x || parseRate(it.fx.rate, fxPair(it.cur, it.fx.cur)[1])); if (v) it.fx.str = editable(v, it.fx.cur); };
   const card = it => {
     const dup = it.dup === 'same', ed = openK === it.key, L = it.lot;
     if (dup) return `<div class="card mut"><span class="tag">ມີແລ້ວ</span> <span class="n">${it.dir === 'in' ? '+' : '−'}${money(it.raw, it.cur)}</span> · ${esc(it.note)} · ${dmy(it.date).slice(0, 5)} ${it.time.slice(0, 5)} <button class="btn txt" data-a="force" data-k="${it.key}">ບໍ່ຊ້ຳ, ເອົາເຂົ້າ</button></div>`;
     const skip = it.act === 'skip', box = `<input type="checkbox" data-m="on" data-k="${it.key}"${it.act && !skip ? ' checked' : ''}${it.act ? '' : ' disabled'} aria-label="ບັນທຶກລາຍການນີ້">`, amtH = `<b class="n ${it.dir === 'in' ? 'cin' : 'cout'}">${it.dir === 'in' ? '+' : it.dir ? '−' : ''}${money(it.raw, it.cur)}</b>`;
-    if (!ed && it.act) return `<div class="card pickrow ${skip ? 'off' : ''}">${box}<button class="g" data-a="ed" data-k="${it.key}"><span class="ln"><b class="t">${esc(it.note) || 'ບໍ່ມີລາຍລະອຽດ'}</b>${amtH}</span><span class="sm mut">${dmy(it.date).slice(0, 5)} · ${ACTIONS[it.act]}${(it.act === 'out' || it.act === 'in') && !['none', 'inone'].includes(it.cat) ? ' · ' + esc(nameOf('cat', it.cat)) : ''}${it.act === 'lottery' && L ? ` <b class="cin n">+${fmt(L.full - it.raw)}</b>` : ''}</span>
+    if (!ed && it.act) return `<div class="card pickrow ${skip ? 'off' : ''}">${box}<button class="g" data-a="ed" data-k="${it.key}"><span class="ln"><b class="t">${esc(it.note) || 'ບໍ່ມີລາຍລະອຽດ'}</b>${amtH}</span><span class="sm mut">${dmy(it.date).slice(0, 5)} · ${ACTIONS[it.act]}${(it.act === 'out' || it.act === 'in') && !['none', 'inone'].includes(it.cat) ? ' · ' + esc(nameOf('cat', it.cat)) : ''}${it.act === 'lottery' && L ? ` <b class="cin n">+${fmt(L.full - it.raw)}</b>` : ''}${it.act === 'fx' ? ` ${it.dir === 'in' ? '←' : '→'} <b class="n">${money(parseNum(it.fx.str, it.fx.cur) || 0, it.fx.cur)}${it.fx.cur === 'LAK' ? ' ₭' : ''}</b>` : ''}</span>
       ${it.warn || it.miss || it.why || it.dup || (it.act === 'lottery' && L?.est) ? `<span class="tags">${it.warn || it.miss ? '<span class="tag b">ກວດຕົວເລກ/ວັນທີ</span>' : ''}${it.why ? '<span class="tag w">ແມ່ນບໍ່?</span>' : ''}${it.dup === 'maybe' && it.merge ? '<span class="tag">ແທນອັນເກົ່າ</span>' : ''}${it.dup === 'upd' ? '<span class="tag g">ປ່ຽນເປັນຍອດຈິງ</span>' : ''}${it.act === 'lottery' && L?.est ? '<span class="tag w">ປະເມີນ</span>' : ''}</span>` : ''}</button></div>`;
     if (!it.act && !ed) return `<div class="card warn"><button class="ln" style="width:100%;text-align:left" data-a="ed" data-k="${it.key}"><span class="g"><b class="t">${esc(it.note) || 'ບໍ່ມີລາຍລະອຽດ'}</b><span class="sm mut">${dmy(it.date).slice(0, 5)} ${it.time.slice(0, 5)} · ແມ່ນຫຍັງ?</span></span>${amtH}</button><div class="chips" style="margin-top:8px">${(it.dir === 'in' ? [['in', 'ລາຍຮັບ'], ['customer', 'ຄ່າຫວຍ'], ['skip', 'ໂອນເອງ']] : [['out', 'ລາຍຈ່າຍ'], ...(carr().length ? [['carry', 'ຕັດຍອດຍົກ']] : []), ['skip', 'ໂອນເອງ']]).map(([k, n]) => `<button class="chip" data-a="as" data-k="${it.key}" data-v="${k}">${n}</button>`).join('')}<button class="chip" data-a="ed" data-k="${it.key}">ອື່ນ…</button></div></div>`;
     return `<div class="card stack ${!it.act ? 'warn' : ''}"><div style="display:flex;gap:12px">${it.src ? `<button data-a="pic" data-k="${it.key}" aria-label="ເບິ່ງຮູບ"><img class="thumb" src="${it.src}" alt=""></button>` : ''}<div style="flex:1;min-width:0"><b class="n ${it.dir === 'in' ? 'cin' : 'cout'}" style="font-size:20px">${it.dir === 'in' ? '+' : it.dir ? '−' : ''}${money(it.raw, it.cur)}</b><div style="overflow-wrap:anywhere">${esc(it.note) || '<span class="mut">ບໍ່ມີລາຍລະອຽດ</span>'}</div><div class="sm mut">${dmy(it.date)} ${it.time.slice(0, 5)}</div></div><button class="cn" data-a="ed" data-k="${it.key}" style="color:var(--navy);min-height:44px;min-width:44px;align-self:start;font-weight:600">ພັບ</button></div>
     ${it.warn || it.miss || it.why || it.dup === 'upd' ? `<div class="chips">${it.warn ? `<span class="tag b" style="white-space:normal">${it.warn}</span>` : ''}${it.miss ? '<span class="tag b">ອ່ານວັນທີບໍ່ອອກ, ໃຊ້ມື້ນີ້</span>' : ''}${it.why ? `<span class="tag w">${it.why}: ແມ່ນບໍ່?</span>` : ''}${it.dup === 'upd' ? '<span class="tag g">ປ່ຽນຍອດປະເມີນເປັນຍອດຈິງ</span>' : ''}</div>` : ''}
-    ${it.dup === 'maybe' ? `<label class="ck sm"><input type="checkbox" data-m="merge" data-k="${it.key}"${it.merge ? ' checked' : ''}><span>ແທນລາຍການເກົ່າ: ${esc(it.dupT.note || nameOf('cat', it.dupT.cat))} <span class="n">${money(it.dupT.amount, it.dupT.cur)}</span> (ວັນດຽວກັນ, ໜ້າຈະແມ່ນອັນດຽວກັນ)</span></label>` : ''}
+    ${it.dup === 'maybe' ? `<label class="ck sm"><input type="checkbox" data-m="merge" data-k="${it.key}"${it.merge ? ' checked' : ''}><span>ແທນລາຍການເກົ່າ: ${esc(titleOf(it.dupT))} <span class="n">${money(it.dupT.amount, it.dupT.cur)}</span> (ວັນດຽວກັນ, ໜ້າຈະແມ່ນອັນດຽວກັນ)</span></label>` : ''}
     ${ed ? `<div class="two">${field('ຈຳນວນ', `<input data-m="raw" data-k="${it.key}" inputmode="decimal" value="${editable(it.raw, it.cur)}">`)}${field('ເງິນ', `<select data-m="dir" data-k="${it.key}">${opts([['', 'ເລືອກ'], ['in', 'ເຂົ້າ'], ['out', 'ອອກ']], it.dir)}</select>`)}${field('ວັນທີ', `<input type="date" data-m="date" data-k="${it.key}" value="${it.date}">`)}${field('ບັນຊີ', `<select data-m="acc" data-k="${it.key}">${opts(accs(), it.acc)}</select>`)}</div>${field('ລາຍລະອຽດ', `<input data-m="note" data-k="${it.key}" value="${esc(it.note)}">`)}` : ''}
     <select data-m="act" data-k="${it.key}" aria-label="ບັນທຶກເປັນ">${opts([['', 'ເລືອກວ່າຈະບັນທຶກເປັນຫຍັງ'], ...Object.entries(ACTIONS).filter(([k]) => k !== 'carry' || carr().length)], it.act)}</select>
     ${it.act === 'out' || it.act === 'in' ? `<select data-m="cat" data-k="${it.key}" aria-label="ໝວດ">${opts(cats(it.act), it.cat)}</select>` : ''}
     ${it.act === 'lottery' ? (L ? `${it.kind !== 'bill' ? `${lotRules().length > 1 ? `<select data-m="rule" data-k="${it.key}">${opts(lotRules().map(r => [r.id, r.label || r.names]), it.rule)}</select>` : ''}<label class="ck"><input type="checkbox" data-m="cp" data-k="${it.key}"${it.cp ? ' checked' : ''}>ມີຄູປອງ</label>` : ''}<div class="sm">ຍອດເຕັມ <span class="n">${fmt(L.full)}</span> − ສ່ວນຫຼຸດ <span class="n">${fmt(L.disc)}</span>${L.coupon ? ` − ຄູປອງ <span class="n">${fmt(L.coupon)}</span>` : ''}</div>${it.kind === 'bill' ? `<div class="two">${field('ຍອດເຕັມ', `<input data-m="full" data-k="${it.key}" inputmode="decimal" value="${editable(L.full)}">`)}${field('ຈ່າຍຕົວຈິງ', `<input data-m="raw" data-k="${it.key}" inputmode="decimal" value="${editable(it.raw)}">`)}</div>` : ''}<div>ລາຍຮັບ <b class="n cin">+${fmt(L.full - it.raw)}</b> ${L.est ? '<span class="tag w">ປະເມີນ</span>' : '<span class="tag g">ຈາກບິນ</span>'}</div>` : '<button class="btn sec" data-a="rules">ຕັ້ງ % ບໍລິສັດຫວຍກ່ອນ</button>') : ''}
     ${it.act === 'margin' ? field('ສ່ວນຕ່າງທີ່ໄດ້', `<input data-m="margin" data-k="${it.key}" inputmode="decimal" value="${editable(it.margin, it.cur)}">`) : ''}
     ${it.act === 'carry' ? `<select data-m="carry" data-k="${it.key}">${opts([['', 'ເລືອກຍອດຍົກ'], ...carr().filter(c => c.cur === it.cur).map(c => [c.id, `${c.name} (ຄ້າງ ${money(rest(c), c.cur)})`])], it.carry || '')}</select>` : ''}
+    ${it.act === 'fx' ? `<div class="two">${field(rateLab(it.cur, it.fx.cur), `<input data-m="fx.rate" data-k="${it.key}" inputmode="decimal" value="${esc(it.fx.rate)}">`)}${field(it.dir === 'in' ? 'ໃຫ້ໄປ' : 'ໄດ້ມາ', `<input data-m="fx.str" data-k="${it.key}" inputmode="decimal" placeholder="0" value="${esc(it.fx.str)}">`)}${field('ສະກຸນ', `<select data-m="fx.cur" data-k="${it.key}">${opts(curName.filter(([c]) => c !== it.cur), it.fx.cur)}</select>`)}${field('ບັນຊີ / ເງິນສົດ', `<select data-m="fx.acc" data-k="${it.key}">${opts(accs(), it.fx.acc)}</select>`)}</div>` : ''}
     ${it.act === 'save' ? `<select data-m="to" data-k="${it.key}">${opts(accs(true), it.to)}</select>` : ''}
     ${it.act === 'customer' && openList(['cust']).length ? `<select data-m="debt" data-k="${it.key}">${opts([['', 'ບໍ່ຕັດໜີ້ຄ້າງ'], ...openList(['cust']).map(c => [c.id, `ຕັດໜີ້ ${c.name} (${money(rest(c), c.cur)})`])], it.debt || '')}</select>` : ''}
-    ${it.name && it.act && !it.by && !it.fee && !['carry', 'margin'].includes(it.act) && it.kind !== 'bill' ? `<label class="ck sm"><input type="checkbox" data-m="keep" data-k="${it.key}"${it.keep ? ' checked' : ''}><span>ຈື່ໄວ້: ${esc(it.name)} → ${ACTIONS[it.act]}</span></label>` : ''}</div>`;
+    ${it.name && it.act && !it.by && !it.fee && !['carry', 'margin', 'fx'].includes(it.act) && it.kind !== 'bill' ? `<label class="ck sm"><input type="checkbox" data-m="keep" data-k="${it.key}"${it.keep ? ' checked' : ''}><span>ຈື່ໄວ້: ${esc(it.name)} → ${ACTIONS[it.act]}</span></label>` : ''}</div>`;
   };
   const s = sheet('ກວດກ່ອນບັນທຶກ', () => { const L = items.filter(i => i.dup !== 'same'), okN = L.filter(i => i.act).length, rec = L.filter(i => i.act && i.act !== 'skip').length; return `${bad.length ? `<p class="card warn sm">ອ່ານບໍ່ໄດ້: ${esc(bad.join(', '))}</p>` : ''}${items.map(card).join('')}<div class="foot">${okN < L.length ? `<p class="sm cpass" style="margin:0 0 6px">ຍັງມີ ${L.length - okN} ລາຍການທີ່ຕ້ອງເລືອກ</p>` : ''}<button class="btn" data-a="save"${okN ? '' : ' disabled'}>${rec || !okN ? `ບັນທຶກ ${rec} ລາຍການ` : 'ບໍ່ບັນທຶກທັງໝົດ'}</button></div>`; }, {
     keep: true, closed() { new Set(items.map(i => i.src).filter(Boolean)).forEach(u => URL.revokeObjectURL(u)); },
@@ -351,16 +389,20 @@ function reviewSheet(items, bad = []) {
     as(d) { const it = find(d.k); s.on.set('act', d.v, { dataset: { k: d.k } }); openK = ['skip', 'customer'].includes(d.v) && !(d.v === 'customer' && openList(['cust']).length) ? '' : it.key; s.draw(); },
     set(k, v, el) {
       const it = find(el.dataset.k);
+      if (k.startsWith('fx.')) { it.fx[k.slice(3)] = v; const put1 = (f, x) => { s.box.querySelector(`[data-m="fx.${f}"][data-k="${it.key}"]`).value = it.fx[f] = x; };
+        if (k === 'fx.rate') { it.fx.x = 0; fxCalc(it); put1('str', it.fx.str); } else if (k === 'fx.str') { const x = rateOf(it.cur, it.raw, it.fx.cur, parseNum(v, it.fx.cur)); if (x) { it.fx.x = x; put1('rate', fmt(x, 'USD')); } } else { if (k === 'fx.cur') { it.fx.str = it.fx.rate = ''; it.fx.x = 0; } s.draw(); } return; }
       if (k === 'on') { if (v) it.act = it.was || (it.dir === 'in' ? 'in' : 'out'); else { it.was = it.act; it.act = 'skip'; } it.why = ''; if (it.act === 'in' && it.cat === 'none') it.cat = 'inone'; s.draw(); return; }
-      if (k === 'raw' || k === 'full' || k === 'margin') { const n = parseNum(v, it.cur) || 0; if (k === 'full') it.lot.full = n; else it[k] = n; if (it.kind === 'bill' && it.act === 'lottery') { it.lot.paid = it.raw; it.lot.disc = it.lot.full - it.raw - it.lot.coupon; it.warn = ''; } else if (it.act === 'lottery') setLot(it, it.cp); el.onblur = () => s.box.contains(el) && s.draw(); return; }
+      if (k === 'raw' || k === 'full' || k === 'margin') { const n = parseNum(v, it.cur) || 0; if (k === 'full') it.lot.full = n; else it[k] = n; if (it.kind === 'bill' && it.act === 'lottery') { it.lot.paid = it.raw; it.lot.disc = it.lot.full - it.raw - it.lot.coupon; it.warn = ''; } else if (it.act === 'lottery') setLot(it, it.cp); else if (it.act === 'fx') fxCalc(it); el.onblur = () => s.box.contains(el) && s.draw(); return; }
       if (k === 'note') { it.note = v; return; }
-      it[k] = v; if (k === 'act') { it.why = ''; it.by = ''; if (v === 'lottery' && it.kind !== 'bill') setLot(it); if (v !== 'lottery' && it.kind !== 'bill') it.lot = undefined; if (v === 'in') it.cat = 'inone'; if (v === 'out') it.cat = guessCat(it.note); if (v === 'save') it.to = accs(true)[0]?.[0]; if (v === 'carry') it.carry = carr().find(c => c.cur === it.cur && (it.dir === 'in' ? c.kind === 'plus' : c.kind === 'minus'))?.id || ''; }
+      it[k] = v; if (k === 'act') { it.why = ''; it.by = ''; if (v === 'lottery' && it.kind !== 'bill') setLot(it); if (v !== 'lottery' && it.kind !== 'bill') it.lot = undefined; if (v === 'in') it.cat = 'inone'; if (v === 'out') it.cat = guessCat(it.note); if (v === 'save') it.to = accs(true)[0]?.[0]; if (v === 'fx') it.fx ||= { str: '', rate: '', cur: it.cur === 'LAK' ? 'THB' : 'LAK', acc: it.acc }; if (v === 'carry') it.carry = carr().find(c => c.cur === it.cur && (it.dir === 'in' ? c.kind === 'plus' : c.kind === 'minus'))?.id || ''; }
       if (k === 'rule' || k === 'cp') setLot(it, k === 'cp' ? v : it.cp); if (k === 'date') { it.miss = false; if (it.act === 'lottery') setLot(it, it.cp); }
       s.draw();
     },
     async save() {
-      const L = items.filter(i => i.dup !== 'same' && i.act);
-      for (const it of L) { if (!(it.raw > 0)) throw Error(`ໃສ່ຈຳນວນຂອງ "${it.note || dmy(it.date)}" ກ່ອນ`); if (it.act === 'lottery' && !(it.lot?.full > it.raw)) throw Error('ຍອດເຕັມຂອງບິນຫວຍຕ້ອງຫຼາຍກວ່າຈ່າຍຕົວຈິງ'); if (it.act === 'margin' && !(it.margin > 0)) throw Error('ໃສ່ສ່ວນຕ່າງທີ່ໄດ້ກ່ອນ'); if (it.act === 'carry' && !it.carry) throw Error('ເລືອກຍອດຍົກທີ່ຈະຕັດກ່ອນ'); if (it.act === 'carry' && it.raw > rest(get('carry', it.carry))) throw Error('ຈຳນວນໃນສະລິບຫຼາຍກວ່າຍອດທີ່ຍັງຄ້າງ'); }
+      let L = items.filter(i => i.dup !== 'same' && i.act);
+      for (const it of L) { if (!(it.raw > 0)) throw Error(`ໃສ່ຈຳນວນຂອງ "${it.note || dmy(it.date)}" ກ່ອນ`); if (it.act === 'lottery' && !(it.lot?.full > it.raw)) throw Error('ຍອດເຕັມຂອງບິນຫວຍຕ້ອງຫຼາຍກວ່າຈ່າຍຕົວຈິງ'); if (it.act === 'margin' && !(it.margin > 0)) throw Error('ໃສ່ສ່ວນຕ່າງທີ່ໄດ້ກ່ອນ'); if (it.act === 'fx') { const x = fxSides(it); if (!(x.amount > 0 && x.toAmount > 0) || x.cur === x.toCur) throw Error('ແລກເງິນ: ໃສ່ເລດ ຫຼື ຈຳນວນຂອງອີກຝັ່ງກ່ອນ'); } if (it.act === 'carry' && !it.carry) throw Error('ເລືອກຍອດຍົກທີ່ຈະຕັດກ່ອນ'); if (it.act === 'carry' && it.raw > rest(get('carry', it.carry))) throw Error('ຈຳນວນໃນສະລິບຫຼາຍກວ່າຍອດທີ່ຍັງຄ້າງ'); }
+      // ສະລິບສອງຝັ່ງຂອງການແລກດຽວກັນ → ເກັບອັນດຽວ
+      L = L.filter((it, i) => it.act !== 'fx' || !L.slice(0, i).some(o => o.act === 'fx' && (o.dir === 'in') !== (it.dir === 'in') && o.date === it.date && ['cur', 'amount', 'toCur', 'toAmount'].every(k => fxSides(o)[k] === fxSides(it)[k])));
       let at = Date.now();
       for (const it of L) {
         const mg = it.dup === 'maybe' && it.merge, b = { id: it.old || (mg ? it.dupT.id : uid()), at: at++, date: it.date, time: it.time, cur: it.cur, acc: it.acc, note: it.note.trim(), raw: it.raw, amount: it.raw, ref: it.ref, dir: it.dir, src: 'slip' };
@@ -368,6 +410,7 @@ function reviewSheet(items, bad = []) {
         else if (it.act === 'lottery') await put('tx', { ...b, ...(it.dup === 'upd' && { id: it.dupT.id, at: it.dupT.at, ref: it.dupT.ref, acc: it.dupT.acc }), type: 'in', cat: 'lottery', dir: 'out', amount: it.lot.full - it.raw, lot: { ...it.lot, rule: it.rule || lotRules()[0]?.id } });
         else if (it.act === 'customer') { await put('tx', { ...b, type: 'pass', kind: 'cust', dir: 'in' }); if (it.debt && get('carry', it.debt)) { const c = get('carry', it.debt); if (rest(c) > 0) await settle(c, { amount: Math.min(it.raw, rest(c)), date: it.date, note: '', tx: b.id }); } }
         else if (it.act === 'prize') await put('tx', { ...b, type: 'pass', kind: 'prize', dir: it.dir || 'in' });
+        else if (it.act === 'fx') await put('tx', { ...b, type: 'fx', ...fxSides(it) });
         else if (it.act === 'margin') await put('tx', { ...b, type: 'in', cat: 'margin', amount: it.margin });
         else if (it.act === 'save') await put('tx', { ...b, type: 'save', to: it.to, back: it.dir === 'in' });
         else await put('tx', { ...b, type: it.act, cat: it.act === 'skip' ? undefined : it.cat });
@@ -393,7 +436,7 @@ function rulesSheet() {
 }
 function ruleSheet(r, action, after) {
   const m = { names: '', accts: '', label: '', action, rates: [{ from: '', disc: '', coupon: '' }], ...structuredClone(r || {}) }; m.rates ||= [{ from: '', disc: '', coupon: '' }];
-  const s = sheet(m.action === 'lottery' ? 'ບໍລິສັດຫວຍ' : 'ກົດບັນຊີ', () => `${field('ຊື່ໃນສະລິບ (ຫຼາຍຊື່ໃຫ້ຂັ້ນດ້ວຍ ,)', inp('names', m.names))}${field('ເລກບັນຊີ (ບໍ່ບັງຄັບ, ໃສ່ x ແທນເລກທີ່ປິດໄດ້)', inp('accts', m.accts))}${field('ໃຫ້ລະບົບເຮັດ', sel('action', Object.entries(ACTIONS).filter(([k]) => !['carry', 'margin'].includes(k)), m.action))}
+  const s = sheet(m.action === 'lottery' ? 'ບໍລິສັດຫວຍ' : 'ກົດບັນຊີ', () => `${field('ຊື່ໃນສະລິບ (ຫຼາຍຊື່ໃຫ້ຂັ້ນດ້ວຍ ,)', inp('names', m.names))}${field('ເລກບັນຊີ (ບໍ່ບັງຄັບ, ໃສ່ x ແທນເລກທີ່ປິດໄດ້)', inp('accts', m.accts))}${field('ໃຫ້ລະບົບເຮັດ', sel('action', Object.entries(ACTIONS).filter(([k]) => !['carry', 'margin', 'fx'].includes(k)), m.action))}
   ${m.action === 'in' || m.action === 'out' ? field('ໝວດ', sel('cat', cats(m.action), m.cat)) : ''}
   ${m.action === 'lottery' ? m.rates.map((x, i) => `<div class="card stack"><div class="two">${field('ສ່ວນຫຼຸດ %', `<input data-m="r.disc" data-i="${i}" inputmode="decimal" value="${esc(x.disc)}">`)}${field('ຄູປອງ %', `<input data-m="r.coupon" data-i="${i}" inputmode="decimal" value="${esc(x.coupon)}">`)}</div>${i || x.from ? field('ເລີ່ມໃຊ້ວັນທີ', `<input type="date" data-m="r.from" data-i="${i}" value="${x.from}">`) : ''}</div>`).join('') + '<button class="btn txt" data-a="rate">+ % ປ່ຽນໃໝ່ ເລີ່ມຈາກວັນທີ…</button>' : `<label class="ck"><input type="checkbox" data-m="confirm"${m.confirm ? ' checked' : ''}>ໃຫ້ຂ້ອຍຢືນຢັນທຸກເທື່ອ</label>`}
   <button class="btn" data-a="save">ບັນທຶກ</button>${r ? '<button class="btn bad" data-a="del">ລຶບກົດນີ້</button>' : ''}`, {
@@ -417,8 +460,8 @@ function recSheet() {
   const s = sheet('ລາຍການປະຈຳເດືອນ', () => `<p class="mut sm">ຮອດວັນທີແລ້ວ ໜ້າຫຼັກຈະຖາມໃຫ້ຢືນຢັນ, ບໍ່ບັນທຶກເອງ. ວັນທີ 29–31: ເດືອນສັ້ນໃຊ້ມື້ສຸດທ້າຍ.</p>${S.rec.length ? `<div class="list">${S.rec.map(r => `<button class="row" data-a="one" data-id="${r.id}"><span class="g"><b class="t">${esc(r.name)}</b><span class="sm mut">ວັນທີ ${r.day}</span></span><b class="n ${r.type === 'in' ? 'cin' : 'cout'}">${money(r.amount, r.cur)}</b></button>`).join('')}</div>` : ''}<button class="btn sec" data-a="one">+ ເພີ່ມ</button>`, { one: d => one(get('rec', d.id)) });
 }
 function listOf(k) {
-  const T = { save: 'ອອມ', pass: 'ເງິນຜ່ານ', skip: 'ບໍ່ໄດ້ບັນທຶກ', chk: 'ຕ້ອງກວດ', del: 'ຖັງຂີ້ເຫຍື້ອ' };
-  sheet(T[k], () => { const L = (k === 'del' ? S.tx.filter(t => t.del) : live().filter(t => k === 'chk' ? t.chk : t.type === k)).sort((a, b) => b.date.localeCompare(a.date)); return `${k === 'del' ? '<p class="mut sm">ລຶບຖາວອນຫຼັງ 30 ວັນ.</p>' : k === 'skip' ? '<p class="mut sm">ກົດລາຍການເພື່ອເອົາເຂົ້າລະບົບ.</p>' : ''}${days(L) || '<p class="mut">ບໍ່ມີລາຍການ.</p>'}`; });
+  const T = { save: 'ອອມ', fx: 'ແລກເງິນ', pass: 'ເງິນຜ່ານ', skip: 'ບໍ່ໄດ້ບັນທຶກ', chk: 'ຕ້ອງກວດ', del: 'ຖັງຂີ້ເຫຍື້ອ' };
+  sheet(T[k], () => { const L = (k === 'del' ? S.tx.filter(t => t.del) : live().filter(t => k === 'chk' ? t.chk : t.type === k)).sort((a, b) => b.date.localeCompare(a.date)); return `${k === 'del' ? '<p class="mut sm">ລຶບຖາວອນຫຼັງ 30 ວັນ.</p>' : k === 'skip' ? '<p class="mut sm">ກົດລາຍການເພື່ອເອົາເຂົ້າລະບົບ.</p>' : ''}${days(L, 1e9, k !== 'fx') || '<p class="mut">ບໍ່ມີລາຍການ.</p>'}`; });
 }
 function lock() {
   let p = ''; $('#nav').hidden = $('#dock').hidden = true; sheets.slice().reverse().forEach(s => { s.on.closed = null; s.el.remove(); }); sheets.length = 0; V.locked = true;
@@ -477,9 +520,9 @@ const G = {
   lm(d) { V.lm = addMonths(V.lm, +d.v); draw(); }, lot() { lotSheet(); }, pass() { entry(null, { type: 'pass' }); }, newCarry, carry(d) { carrySheet(d.id); }, listOf(d) { listOf(d.v); },
   set(k, v, el) { if (k === 'slips') { const f = [...el.files]; el.value = ''; if (f.length) slipSheet().files(f); return; } if (k === 'f.q') { V.f.q = v; const [a, z] = range(); $('#rep').innerHTML = side(a, z); return; } if (k.startsWith('f.')) V.f[k.slice(2)] = v; else V[k] = v; draw(); },
   async tx(d) { const t = get('tx', d.id); if (ownerOf(t)) return carrySheet(t.carry);
-    if (t.del) { if (await ask('ກູ້ຄືນ', `${t.note || nameOf('cat', t.cat)} ${money(t.amount, t.cur)}`, 'ກູ້ຄືນ')) { const { del, ...x } = t; await put('tx', x); redraw(); } return; }
+    if (t.del) { if (await ask('ກູ້ຄືນ', `${titleOf(t)} ${money(t.amount, t.cur)}${t.type === 'fx' ? ' → ' + money(t.toAmount, t.toCur) : ''}`, 'ກູ້ຄືນ')) { const { del, ...x } = t; await put('tx', x); redraw(); } return; }
     if (t.type === 'skip') { const it = { ...t, raw: t.raw || t.amount, name: '', kind: 'single', key: uid(), old: t.id, act: '', cat: 'none', time: t.time || '', memo: '' }; if (t.chk) it.note = t.note; return reviewSheet([it]); }
-    if (t.lot) return lotSheet(t); entry(t); },
+    if (t.type === 'fx') return fxSheet(t); if (t.lot) return lotSheet(t); entry(t); },
   recDo(d) { const r = get('rec', d.id); entry(null, { type: r.type, amount: r.amount, cur: r.cur, cat: r.cat, acc: r.acc, note: r.name, rec: r.id }); }, async recSkip(d) { await put('rec', { ...get('rec', d.id), last: today().slice(0, 7) }); draw(); },
   recs: recSheet, catsEdit() { namesSheet('cat', 'ໝວດ', [['out', 'ລາຍຈ່າຍ'], ['in', 'ລາຍຮັບ']]); }, accEdit() { namesSheet('acc', 'ບັນຊີ'); },
   budget() { const b = S.meta.budget || {}, m = { spend: editable(b.spend), save: editable(b.save) }; const s = sheet('ງົບເດືອນ', () => `${field('ໃຊ້ຈ່າຍບໍ່ເກີນ (ກີບ)', inp('spend', m.spend, 'inputmode="decimal"'))}${field('ເປົ້າອອມ (ກີບ)', inp('save', m.save, 'inputmode="decimal"'))}<button class="btn" data-a="ok">ບັນທຶກ</button>`, { set(k, v) { m[k] = v; }, async ok() { await setMeta('budget', { spend: parseNum(m.spend) || 0, save: parseNum(m.save) || 0 }); s.close(); redraw(); } }); },
